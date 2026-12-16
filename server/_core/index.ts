@@ -32,6 +32,9 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   assertProductionConfig();
   const app = express();
+  // Railway (and most PaaS) terminate TLS at one proxy hop; trust it so
+  // req.protocol / secure cookies reflect the original https request.
+  app.set("trust proxy", 1);
   const server = createServer(app);
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
@@ -53,15 +56,22 @@ async function startServer() {
     serveStatic(app);
   }
 
-  const preferredPort = parseInt(process.env.PORT || "3000");
-  const port = await findAvailablePort(preferredPort);
-
-  if (port !== preferredPort) {
-    console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
+  const preferredPort = parseInt(process.env.PORT || "3000", 10);
+  let port = preferredPort;
+  if (process.env.NODE_ENV === "production") {
+    // The platform routes traffic to PORT exactly; never pick another port.
+    if (!Number.isInteger(preferredPort) || preferredPort <= 0) {
+      throw new Error("PORT must be a positive integer");
+    }
+  } else {
+    port = await findAvailablePort(preferredPort);
+    if (port !== preferredPort) {
+      console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
+    }
   }
 
   server.listen(port, () => {
-    console.log(`Server running on http://localhost:${port}/`);
+    console.log(`Server listening on port ${port}`);
   });
 }
 
