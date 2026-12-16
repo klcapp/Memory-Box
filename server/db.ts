@@ -18,7 +18,17 @@ export async function getDb() {
   return _db;
 }
 
-export async function upsertUser(user: InsertUser): Promise<void> {
+/**
+ * Whether this identity is the configured owner: exact OWNER_OPEN_ID match, or
+ * a verified email equal to OWNER_EMAIL (case-insensitive).
+ */
+export function isOwnerIdentity(openId: string, email: string | null | undefined, emailVerified: boolean): boolean {
+  if (ENV.ownerOpenId && openId === ENV.ownerOpenId) return true;
+  if (emailVerified && ENV.ownerEmail && typeof email === "string" && email.trim().toLowerCase() === ENV.ownerEmail) return true;
+  return false;
+}
+
+export async function upsertUser(user: InsertUser, options: { emailVerified?: boolean } = {}): Promise<void> {
   if (!user.openId) {
     throw new Error("User openId is required for upsert");
   }
@@ -55,7 +65,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (user.role !== undefined) {
       values.role = user.role;
       updateSet.role = user.role;
-    } else if (user.openId === ENV.ownerOpenId) {
+    } else if (isOwnerIdentity(user.openId, user.email, options.emailVerified === true)) {
       values.role = 'admin';
       updateSet.role = 'admin';
     }

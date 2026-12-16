@@ -42,7 +42,9 @@ export function getSessionCookieOptions(
   return {
     httpOnly: true,
     path: "/",
-    sameSite: "none",
+    // The app and its API are same-site, so Lax is enough and blocks
+    // cross-site POSTs from carrying the session.
+    sameSite: "lax",
     secure: isSecureRequest(req),
   };
 }

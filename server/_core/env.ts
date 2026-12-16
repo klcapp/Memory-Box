@@ -80,9 +80,6 @@ export const ENV = {
   get forgeApiKey() {
     return read("BUILT_IN_FORGE_API_KEY");
   },
-  get oAuthServerUrl() {
-    return read("OAUTH_SERVER_URL");
-  },
 };
 
 // Variables the production server cannot run without.
