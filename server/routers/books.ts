@@ -1,11 +1,11 @@
 import { TRPCError } from "@trpc/server";
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { bookAssets, bookPages, books, notifications, orders, pageRevisionHistory, storyAlternatives } from "../../drizzle/schema";
 import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES } from "../bookTypes";
 import { canEditBook, getBookAccess, getBookForOwner, getBookPageCount, getBookPages, getBooksForOwner, getPrivateAssetSummaries, getStoryAlternativesForOwner } from "../books";
 import { getDb } from "../db";
+import { encryptPrivateAsset } from "../assetCrypto";
 import { storagePut } from "../storage";
 import { invokeLLM } from "../_core/llm";
 import { protectedProcedure, router } from "../_core/trpc";
@@ -29,13 +29,7 @@ function hidePrivateAssetDetails(asset: { id: number; fileName: string; assetKin
   return { id: asset.id, fileName: asset.fileName, assetKind: asset.assetKind, createdAt: asset.createdAt };
 }
 
-export function encryptPrivateAsset(bytes: Buffer) {
-  const encryptionKey = createHash("sha256").update(process.env.JWT_SECRET ?? "memorybook-development-key").digest();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey, iv);
-  const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()]);
-  return Buffer.concat([Buffer.from("MBK1"), iv, cipher.getAuthTag(), encrypted]);
-}
+export { encryptPrivateAsset } from "../assetCrypto";
 
 function escapeSvgText(value: string) {
   return value.replace(/[&<>'"]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&apos;", '"': "&quot;" }[character] ?? character));
