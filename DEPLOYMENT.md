@@ -93,7 +93,27 @@ Note that Manus user accounts are keyed by Manus openIds, while Google sign-in
 creates `google:<sub>` accounts, so migrated users would need their rows linked
 before they see their old books.
 
-## 7. Optional
+## 7. Test environment and the admin account
+
+No data migration is needed: start from an empty database.
+
+1. In Railway, point the service (or a separate "test" environment) at the
+   `test` branch of this repository and set the variables above. Use a
+   separate R2 bucket, database and OpenAI key/budget from production.
+2. Apply migrations once to the empty test database (section 2).
+3. Add `<test PUBLIC_APP_URL>/api/oauth/callback` as an authorized redirect URI
+   on the Google OAuth client. While the consent screen is in *Testing* mode,
+   add your Google account under **Test users**.
+4. Set `OWNER_EMAIL` to the Google account that should be the admin.
+
+There is no seed script and no password: the single admin user is created the
+first time that Google account signs in, as `google:<sub>` with role `admin`.
+Every other account that signs in is an ordinary user. The server logs a
+warning at startup if neither `OWNER_EMAIL` nor `OWNER_OPEN_ID` is set.
+Changing `OWNER_EMAIL` later and signing in again grants admin to the new
+account; it does not remove admin from the previous one.
+
+## 8. Optional
 
 - Validation QA pages (`/validation/*`) are off in production builds. Set
   `ENABLE_VALIDATION_ROUTES=true` (or `VITE_ENABLE_VALIDATION_ROUTES=true`)

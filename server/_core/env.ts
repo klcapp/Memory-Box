@@ -116,4 +116,9 @@ export function assertProductionConfig(env: NodeJS.ProcessEnv = process.env) {
         "Set them in the hosting provider's variables settings (see DEPLOYMENT.md)."
     );
   }
+  if (!(env.OWNER_EMAIL ?? "").trim() && !(env.OWNER_OPEN_ID ?? "").trim()) {
+    console.warn(
+      "[Config] Neither OWNER_EMAIL nor OWNER_OPEN_ID is set: no account will be made admin."
+    );
+  }
 }

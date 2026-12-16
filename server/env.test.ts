@@ -1,14 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { REQUIRED_PRODUCTION_ENV, assertProductionConfig, findMissingProductionEnv } from "./_core/env";
 
 const fullEnv = Object.fromEntries(REQUIRED_PRODUCTION_ENV.map(name => [name, `value-for-${name}`]));
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("production config check", () => {
+  it("warns when no owner (admin) is configured, and not when OWNER_EMAIL is set", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    assertProductionConfig({ NODE_ENV: "production", ...fullEnv });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockClear();
+    assertProductionConfig({ NODE_ENV: "production", ...fullEnv, OWNER_EMAIL: "owner@example.com" });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("does nothing outside production", () => {
     expect(() => assertProductionConfig({ NODE_ENV: "development" })).not.toThrow();
   });
 
   it("passes when every required variable is set", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(() => assertProductionConfig({ NODE_ENV: "production", ...fullEnv })).not.toThrow();
   });
 
