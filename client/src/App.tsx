@@ -21,6 +21,7 @@ import ProofNoteTemplateValidation from "./pages/ProofNoteTemplateValidation";
 import HandoffAdminValidation from "./pages/HandoffAdminValidation";
 import AiUsageDashboard from "./pages/AiUsageDashboard";
 import AiUsageValidation from "./pages/AiUsageValidation";
+import { validationRoutesEnabled } from "./lib/validationRoutes";
 
 function Router() {
   // make sure to consider if you need authentication for certain routes
@@ -30,17 +31,21 @@ function Router() {
       <Route path={"/create/:flow"} component={CreateBook} />
       <Route path={"/my-books"} component={MyBooks} />
       <Route path={"/ai-usage"} component={AiUsageDashboard} />
-      <Route path={"/validation/ai-usage"} component={AiUsageValidation} />
       <Route path={"/collaborations"} component={Collaborations} />
       <Route path={"/shared/:bookId"} component={SharedBookWorkspace} />
       <Route path={"/admin"} component={Admin} />
       <Route path={"/review/:token"} component={FamilyReview} />
-      <Route path={"/validation/collaboration-awareness"} component={CollaborationAwarenessValidation} />
-      <Route path={"/validation/completion-workflow"} component={CompletionWorkflowValidation} />
-      <Route path={"/validation/final-review"} component={FinalReviewValidation} />
-      <Route path={"/validation/proof-handoff"} component={ProofHandoffValidation} />
-      <Route path={"/validation/proof-note-templates"} component={ProofNoteTemplateValidation} />
-      <Route path={"/validation/handoff-admin"} component={HandoffAdminValidation} />
+      {validationRoutesEnabled ? (
+        <>
+          <Route path={"/validation/ai-usage"} component={AiUsageValidation} />
+          <Route path={"/validation/collaboration-awareness"} component={CollaborationAwarenessValidation} />
+          <Route path={"/validation/completion-workflow"} component={CompletionWorkflowValidation} />
+          <Route path={"/validation/final-review"} component={FinalReviewValidation} />
+          <Route path={"/validation/proof-handoff"} component={ProofHandoffValidation} />
+          <Route path={"/validation/proof-note-templates"} component={ProofNoteTemplateValidation} />
+          <Route path={"/validation/handoff-admin"} component={HandoffAdminValidation} />
+        </>
+      ) : null}
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
