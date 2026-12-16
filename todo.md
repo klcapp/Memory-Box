@@ -1,0 +1,136 @@
+# Project TODO
+
+- [x] Establish the warm, cosy design system with cream, dusty rose, warm amber, sage, rounded typography, and subtle motion.
+- [x] Create the public landing page that routes to photo album, children's storybook, and templated book creation.
+- [x] Create instructional, sample, and step-by-step onboarding content for all three creation flows.
+- [x] Add protected Manus OAuth entry points and associate private creations with the signed-in user.
+- [x] Create the database schema for books, pages, private assets, orders, and in-app notifications.
+- [x] Implement secure authenticated private file upload metadata and server-side private-asset authorization.
+- [x] Implement the photo album flow with upload, canvas/leather/special style, traditional colours, A3/A4 sizes, title, date, dedication, and page layouts.
+- [x] Implement the children's storybook flow with illustration uploads, written story content, and text-image page composition.
+- [x] Implement the templated book flow using exactly newborn, new sibling, big bro/sis, birthday, and bedtime types with boy, girl, and both variants.
+- [x] Add character customization with names, optional photo, character appearance, titles, and dedications.
+- [x] Build a full interactive, watermarked protected preview that does not expose source asset URLs prior to payment confirmation.
+- [x] Add title-page layout, print format, dedication, and book finishing customization controls.
+- [x] Add a gated order submission experience with no payment platform integration.
+- [x] Implement the admin dashboard with protected order tracking and in-app new-order notifications.
+- [x] Add album cover date, paper finishing options, and saved page-layout metadata for photo and storybook compositions.
+- [x] Enforce server-rendered watermark frames and encrypt uploaded pre-payment source files before S3 storage.
+- [x] Add server and UI Vitest coverage for security and core creation workflows.
+- [x] Verify desktop and mobile user interfaces, correct errors, create the initial checkpoint, and deliver the app.
+- [x] Add a drag-and-drop page editor for album and storybook text and image blocks.
+- [x] Add secure AI-generated story suggestions based on selected book theme and private asset descriptions.
+- [x] Add a realistic 3D page-flipping interaction to protected book previews.
+- [x] Add and run test coverage for the new editor, AI suggestion, and 3D preview functionality.
+- [x] Visually validate the new interaction flows, save an enhancement checkpoint, and deliver the update.
+- [x] Add collage and comic page templates for photo albums and storybooks.
+- [x] Persist multiple AI-generated story alternatives and allow parents to compare and apply one.
+- [x] Add touch-drag reordering and undo/redo history to the page editor.
+- [x] Add and run automated coverage for templates, story alternative persistence, touch logic, and history controls.
+- [x] Visually validate the expanded editor, save a checkpoint, and deliver the update.
+- [x] Add a thumbnail sidebar and drag-reordering for multiple saved book pages.
+- [x] Add reusable parent-owned custom page templates and apply them to new pages.
+- [x] Add secure, revocable, expiring protected-preview links for family review.
+- [x] Add the Liv guidance chatbot for platform questions and creation-flow help.
+- [x] Add and run tests for page ordering, template reuse, expiring review links, and Liv guidance responses.
+- [x] Visually validate collaborative editing enhancements, save a checkpoint, and deliver the update.
+- [x] Add secure text comments that family reviewers can leave against individual shared-preview pages.
+- [x] Add context-aware Liv guidance based on the active book page layout and story blocks.
+- [x] Add Liv quick-reply suggestions and a refined typing response state.
+- [x] Add and run tests for review comments, page-context handling, and enhanced Liv interactions.
+- [x] Visually validate feedback enhancements, save a checkpoint, and deliver the update.
+- [x] Add owner replies and resolution tracking for family review comments.
+- [x] Add an editor notification panel that summarizes and manages incoming family feedback.
+- [x] Give Liv safe active-page comment context for targeted layout and text suggestions.
+- [x] Add and run tests for replies, resolutions, feedback notifications, and Liv comment context.
+- [x] Visually validate owner feedback management, save a checkpoint, and deliver the update.
+- [x] Add secure collaborator invitations, access roles, and owner-managed removal for individual books.
+- [x] Add a collaborator workspace for shared book editing under role-based authorization.
+- [x] Add a freeform layout canvas for positioning personal photo, illustration, and text blocks.
+- [x] Add and run automated tests for collaboration permissions and freeform layout serialization.
+- [x] Visually validate the collaboration and layout experience, save a checkpoint, and deliver the update.
+- [x] Enforce active collaborator editor/viewer permissions across shared book and page workflows.
+- [x] Add invitation acceptance and a collaborator-facing shared-book workspace.
+- [x] Add permission tests for invitations, editor versus viewer access, and removed collaborators.
+- [x] Validate the collaborator manager and active freeform canvas, checkpoint, and deliver the completed collaboration workflow.
+- [x] Add collaboration presence tracking and editor avatar indicators for active page participants.
+- [x] Add collaborator-attributed change history and owner-only rollback for saved page edits.
+- [x] Add in-app collaboration notifications for invitations and permission changes.
+- [x] Add and run automated coverage for collaboration presence, audit rollback, and notifications.
+- [x] Visually validate advanced collaboration controls, save a checkpoint, and deliver the update.
+- [x] Rehydrate the selected page when a collaborator edit or owner rollback changes its saved content.
+- [x] Add route-level validation contracts for presence, revision rollback, and collaboration notification flows.
+- [x] Validate populated presence, history, rollback, and notification interfaces, checkpoint, and deliver the corrected update.
+- [x] Add direct route-level tests for presence heartbeat/listing, revision rollback/history, and notification read flows.
+- [x] Validate representative populated presence, revision history, rollback, and notification interface states before delivery.
+- [x] Validate populated collaboration activity states through controlled test coverage without seeding customer-facing data, then checkpoint and deliver.
+- [x] Add lightweight active-page collaborator cursor markers that refresh on the current hosting mode.
+- [x] Add a per-book activity feed for edits, comments, and layout changes by collaborators.
+- [x] Add Liv collaboration-change summaries and final polish suggestions before book completion.
+- [x] Add and run automated coverage for cursor state, activity aggregation, and Liv collaboration summaries.
+- [x] Visually validate collaboration awareness tools, save a checkpoint, and deliver the update.
+- [x] Add collaborator-authored page comments to the shared workspace activity stream.
+- [x] Add direct tests for cursor marker rendering and Liv collaboration-summary context.
+- [x] Validate populated collaboration-awareness controls without seeding customer-facing data, checkpoint, and deliver the completed update.
+- [x] Add UI-level verification that visible lightweight cursor markers render with collaborator labels and sampled positions.
+- [x] Validate populated collaboration-awareness states through controlled non-customer test data, checkpoint, and deliver the update.
+- [x] Capture an isolated non-customer visual validation of cursor markers, discussion, and activity entries, then checkpoint and deliver.
+- [x] Add activity-feed filters for page, collaborator, and event type.
+- [x] Add an owner-only ready-for-print checklist covering page review and unresolved feedback.
+- [x] Make active collaborator presence avatars open the page that collaborator is currently editing.
+- [x] Add and run automated coverage for activity filtering, print-readiness, and avatar page navigation.
+- [x] Visually validate completion-workflow controls, save a checkpoint, and deliver the update.
+- [x] Add direct UI coverage that a presence avatar invokes the current collaborator page jump callback.
+- [x] Save a checkpoint and deliver the validated completion-workflow update.
+- [x] Add activity-feed keyword search and date range filtering.
+- [x] Add owner-assigned page and checklist review responsibilities for active collaborators.
+- [x] Add watermarked PDF proof generation and owner approval before printing.
+- [x] Add and run automated coverage for search filtering, assignments, and proof approval.
+- [x] Visually validate final-review controls, save a checkpoint, and deliver the update.
+- [x] Generate a page-reflective watermarked PDF proof that represents saved page content without exposing private source assets.
+- [x] Add direct automated coverage for owner assignment creation and collaborator assignment completion permissions.
+- [x] Validate corrected proof and assignment workflows, save a checkpoint, and deliver the completed update.
+- [x] Add direct route-level tests for owner assignment creation, active-collaborator completion, and denied assignment cases.
+- [x] Save a checkpoint and deliver the fully validated final-review workflow update.
+- [x] Add secure persisted proof-version snapshots for owner side-by-side comparison.
+- [x] Add visual print-vendor handoff milestones for approval, production, quality check, shipping, and delivery.
+- [x] Add owner-facing proof comparison and print-status tracker interfaces.
+- [x] Add and run automated coverage for proof version comparison and print-status transitions.
+- [x] Visually validate proof comparison and print-handoff controls, save a checkpoint, and deliver the update.
+- [x] Add administrator controls to advance protected print-vendor handoff milestones and tracking references.
+- [x] Add direct route-level tests for proof version listing/retrieval and print handoff reads and status updates.
+- [x] Validate end-to-end proof comparison and vendor handoff controls, save a checkpoint, and deliver the complete update.
+- [x] Defer the external carrier-tracking module; retain the protected handoff and tracking-reference data for a future backend integration.
+- [x] Add owner-facing in-app notifications for each print-vendor milestone change.
+- [x] Add owner proof-version notes that persist with each side-by-side comparison version.
+- [x] Add and run automated coverage for milestone alerts and proof notes.
+- [x] Validate the notification and proof-feedback controls, save a publish-ready checkpoint, and provide publishing guidance.
+- [x] Add pre-written proof-note templates for common owner approval and revision decisions.
+- [x] Add and run automated coverage for applying proof-note templates.
+- [x] Visually validate proof-note templates, save a checkpoint, and deliver the update.
+- [x] Add secure owner-saved custom proof-note templates reusable across projects.
+- [x] Organize built-in and custom proof-note templates by review stage and applicable book type.
+- [x] Add Liv recommendations for proof-note templates using recent page edits as safe context.
+- [x] Add and run automated coverage for custom template ownership, categories, and Liv recommendations.
+- [x] Visually validate the categorized proof-note workflow, save a checkpoint, and deliver the update.
+- [x] Add direct route coverage verifying custom proof templates are private to their owner for list, save, and deletion operations.
+- [x] Add direct coverage for Liv proof-note recommendation JSON parsing and safe fallback behavior.
+- [x] Validate the completed coverage, save a checkpoint, and deliver the categorized proof-note workflow.
+- [x] Add direct list and owner-scope assertions for custom proof-note templates.
+- [x] Add direct Liv proof-note recommendation fallback coverage for unavailable or unusable model output.
+- [x] Validate the expanded route coverage, save a checkpoint, and deliver the complete proof-note update.
+- [x] Use the most economical suitable built-in model for Liv guidance and proof-note recommendations.
+- [x] Reduce Liv system prompts, supplied collaboration context, and response token budgets to the minimum practical size.
+- [x] Add and run automated coverage for compact Liv prompt construction and token-limit configuration.
+- [x] Validate the Liv cost optimization, save a checkpoint, and deliver the update.
+- [x] Add per-owner monthly AI quota accounting with a visible remaining-request progress indicator.
+- [x] Add an owner-controlled higher-quality model toggle limited to final story polishing requests.
+- [x] Add an owner AI usage dashboard separating guidance and proof-template token consumption.
+- [x] Add and run automated coverage for quota enforcement, usage aggregation, and model preference controls.
+- [x] Visually validate AI usage controls, save a checkpoint, and deliver the update.
+- [x] Add direct quota-exceeded coverage for Liv guidance and recommendation requests.
+- [x] Add direct owner-only final-polish preference set/get route coverage.
+- [x] Validate the complete quota and model-preference workflow, checkpoint, and deliver the AI usage controls.
+- [x] Add direct quota-exceeded coverage for proof-template recommendations.
+- [x] Add direct usage retrieval coverage for a stored high-quality final-polish preference.
+- [x] Revalidate, checkpoint, and deliver the complete AI usage workflow.

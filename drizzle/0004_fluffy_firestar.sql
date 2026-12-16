@@ -1,0 +1,1 @@
+ALTER TABLE `bookPages` MODIFY COLUMN `layout` enum('full image','two-up','story spread','dedication','collage','comic') NOT NULL;
