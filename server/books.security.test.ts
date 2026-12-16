@@ -34,5 +34,6 @@ describe("private book asset protection", () => {
     expect(svg).toContain("MEMORYBOOK PREVIEW");
     expect(svg).toContain("The day we met the moon");
     expect(svg).not.toContain("/manus-storage/");
+    expect(svg).not.toContain("/storage/");
   });
 });
