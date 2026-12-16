@@ -1,16 +1,76 @@
-import { COOKIE_NAME, ONE_YEAR_MS, OAUTH_STATE_COOKIE, decodeOAuthState } from "@shared/const";
+import { COOKIE_NAME, ONE_YEAR_MS, OAUTH_STATE_COOKIE, decodeOAuthState, encodeOAuthState } from "@shared/const";
 import { parse as parseCookieHeader } from "cookie";
-import type { Express, Request, Response } from "express";
+import { randomUUID } from "node:crypto";
+import type { CookieOptions, Express, Request, Response } from "express";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
+import { ENV } from "./env";
+import {
+  buildGoogleAuthorizationUrl,
+  defaultGoogleOidcDeps,
+  exchangeGoogleCode,
+  verifyGoogleIdToken,
+  type GoogleOidcDeps,
+} from "./googleAuth";
 import { sdk } from "./sdk";
+
+const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
+
+// `__Host-` cookies must be Secure, Path=/ and have no Domain. Browsers accept
+// Secure cookies on http://localhost, so this also works in local development.
+// SameSite=Lax is sent on Google's top-level redirect back to the callback.
+const oauthStateCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  path: "/",
+};
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
   return typeof value === "string" ? value : undefined;
 }
 
-export function registerOAuthRoutes(app: Express) {
+/** The OAuth redirect URI, built server-side from PUBLIC_APP_URL. */
+export function getOAuthRedirectUri(req: Request): string {
+  let base = ENV.publicAppUrl;
+  if (!base && !ENV.isProduction) {
+    // Local development convenience only.
+    base = `${req.protocol}://${req.get("host")}`;
+  }
+  if (!base) {
+    throw new Error("PUBLIC_APP_URL is not configured");
+  }
+  return `${base}/api/oauth/callback`;
+}
+
+export function registerOAuthRoutes(app: Express, google: GoogleOidcDeps = defaultGoogleOidcDeps) {
+  // Start Google sign-in: mint a one-time nonce, bind it to this browser with
+  // the __Host- state cookie, and redirect to Google's authorization endpoint.
+  app.get("/api/oauth/login", (req: Request, res: Response) => {
+    const clientId = google.clientId();
+    if (!clientId) {
+      console.error("[OAuth] GOOGLE_CLIENT_ID is not configured");
+      res.status(500).json({ error: "Sign-in is not configured" });
+      return;
+    }
+
+    let redirectUri: string;
+    try {
+      redirectUri = getOAuthRedirectUri(req);
+    } catch (error) {
+      console.error("[OAuth]", (error as Error).message);
+      res.status(500).json({ error: "Sign-in is not configured" });
+      return;
+    }
+
+    const nonce = randomUUID();
+    const state = encodeOAuthState({ redirectUri, nonce });
+    res.cookie(OAUTH_STATE_COOKIE, nonce, { ...oauthStateCookieOptions, maxAge: OAUTH_STATE_MAX_AGE_MS });
+    res.set("Cache-Control", "no-store");
+    res.redirect(302, buildGoogleAuthorizationUrl({ clientId, redirectUri, state, nonce }));
+  });
+
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
@@ -21,41 +81,53 @@ export function registerOAuthRoutes(app: Express) {
     }
 
     // CSRF guard: the nonce in `state` must match the one-time cookie that
-    // startLogin set in the browser that began this login. An attacker can
-    // forge `state`, but cannot plant this cookie in the victim's browser.
+    // /api/oauth/login set in the browser that began this login. An attacker
+    // can forge `state`, but cannot plant this cookie in the victim's browser.
     const { nonce } = decodeOAuthState(state);
     const expectedNonce = parseCookieHeader(req.headers.cookie ?? "")[OAUTH_STATE_COOKIE];
     if (!nonce || nonce !== expectedNonce) {
       res.status(403).json({ error: "invalid oauth state" });
       return;
     }
-    res.clearCookie(OAUTH_STATE_COOKIE, { path: "/", secure: true, sameSite: "none" });
+    res.clearCookie(OAUTH_STATE_COOKIE, oauthStateCookieOptions);
 
+    let identity: Awaited<ReturnType<typeof verifyGoogleIdToken>>;
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
-      const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
-
-      if (!userInfo.openId) {
-        res.status(400).json({ error: "openId missing from user info" });
+      // Always use the server-configured redirect URI, never the one in `state`.
+      const idToken = await exchangeGoogleCode(code, getOAuthRedirectUri(req), google);
+      try {
+        identity = await verifyGoogleIdToken(idToken, nonce, google);
+      } catch (error) {
+        console.warn("[OAuth] Rejected Google id_token:", (error as Error).message);
+        res.status(401).json({ error: "Google sign-in was rejected" });
         return;
       }
+    } catch (error) {
+      console.error("[OAuth] Google token exchange failed:", (error as Error).message);
+      res.status(502).json({ error: "OAuth callback failed" });
+      return;
+    }
 
-      await db.upsertUser({
-        openId: userInfo.openId,
-        name: userInfo.name || null,
-        email: userInfo.email ?? null,
-        loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-        lastSignedIn: new Date(),
-      });
+    try {
+      const openId = `google:${identity.sub}`;
+      await db.upsertUser(
+        {
+          openId,
+          name: identity.name,
+          email: identity.email,
+          loginMethod: "google",
+          lastSignedIn: new Date(),
+        },
+        { emailVerified: identity.emailVerified }
+      );
 
-      const sessionToken = await sdk.createSessionToken(userInfo.openId, {
-        name: userInfo.name || "",
+      const sessionToken = await sdk.createSessionToken(openId, {
+        name: identity.name || identity.email,
         expiresInMs: ONE_YEAR_MS,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
-
       res.redirect(302, "/");
     } catch (error) {
       console.error("[OAuth] Callback failed", error);

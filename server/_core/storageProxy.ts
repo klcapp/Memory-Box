@@ -1,48 +1,39 @@
-import type { Express } from "express";
-import { ENV } from "./env";
+import type { Express, Request, Response } from "express";
+import { isSafeStorageKey, storageGetSignedUrl } from "../storage";
+import { sdk } from "./sdk";
+
+// Stored files are encrypted ciphertext, but they are still only handed to
+// signed-in users. `/manus-storage/*` stays as an alias so URLs saved before
+// the move off Manus keep resolving.
+export const STORAGE_PATHS = ["/storage/*", "/manus-storage/*"] as const;
 
 export function registerStorageProxy(app: Express) {
-  app.get("/manus-storage/*", async (req, res) => {
-    const key = (req.params as Record<string, string>)[0];
-    if (!key) {
-      res.status(400).send("Missing storage key");
-      return;
-    }
+  const handler = async (req: Request, res: Response) => {
+    res.set("Cache-Control", "no-store");
 
-    if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
-      res.status(500).send("Storage proxy not configured");
+    const key = (req.params as Record<string, string>)[0];
+    if (!key || !isSafeStorageKey(key)) {
+      res.status(400).send("Invalid storage key");
       return;
     }
 
     try {
-      const forgeUrl = new URL(
-        "v1/storage/presign/get",
-        ENV.forgeApiUrl.replace(/\/+$/, "") + "/",
-      );
-      forgeUrl.searchParams.set("path", key);
+      await sdk.authenticateRequest(req);
+    } catch {
+      res.status(401).send("Sign in required");
+      return;
+    }
 
-      const forgeResp = await fetch(forgeUrl, {
-        headers: { Authorization: `Bearer ${ENV.forgeApiKey}` },
-      });
-
-      if (!forgeResp.ok) {
-        const body = await forgeResp.text().catch(() => "");
-        console.error(`[StorageProxy] forge error: ${forgeResp.status} ${body}`);
-        res.status(502).send("Storage backend error");
-        return;
-      }
-
-      const { url } = (await forgeResp.json()) as { url: string };
-      if (!url) {
-        res.status(502).send("Empty signed URL from backend");
-        return;
-      }
-
-      res.set("Cache-Control", "no-store");
+    try {
+      const url = await storageGetSignedUrl(key);
       res.redirect(307, url);
     } catch (err) {
-      console.error("[StorageProxy] failed:", err);
+      console.error("[StorageProxy] failed:", (err as Error).message);
       res.status(502).send("Storage proxy error");
     }
-  });
+  };
+
+  for (const path of STORAGE_PATHS) {
+    app.get(path, handler);
+  }
 }

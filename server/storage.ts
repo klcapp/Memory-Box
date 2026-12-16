@@ -1,24 +1,75 @@
-// Preconfigured storage helpers for Manus WebDev templates
-// Uploads via Forge Server presigned URL to S3 (PUT direct).
-// Downloads return /manus-storage/{key} paths served via 307 redirect.
+// Object storage helpers backed by any S3-compatible service (Cloudflare R2 in
+// production) via the AWS SDK. Uploads go straight to the bucket; downloads are
+// served through the authenticated /storage/{key} route (see storageProxy.ts),
+// which redirects to a short-lived presigned GET URL.
 
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ENV } from "./_core/env";
 
-function getForgeConfig() {
-  const forgeUrl = ENV.forgeApiUrl;
-  const forgeKey = ENV.forgeApiKey;
+export const STORAGE_ROUTE_PREFIX = "/storage";
+const SIGNED_URL_TTL_SECONDS = 300;
 
-  if (!forgeUrl || !forgeKey) {
-    throw new Error(
-      "Storage config missing: set BUILT_IN_FORGE_API_URL and BUILT_IN_FORGE_API_KEY",
-    );
+type StorageClient = Pick<S3Client, "send">;
+
+let client: StorageClient | null = null;
+let presign: typeof getSignedUrl = getSignedUrl;
+
+function getStorageConfig() {
+  const missing = [
+    ["S3_ENDPOINT", ENV.s3Endpoint],
+    ["S3_BUCKET", ENV.s3Bucket],
+    ["S3_ACCESS_KEY_ID", ENV.s3AccessKeyId],
+    ["S3_SECRET_ACCESS_KEY", ENV.s3SecretAccessKey],
+  ]
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new Error(`Storage config missing: set ${missing.join(", ")}`);
   }
+  return { bucket: ENV.s3Bucket };
+}
 
-  return { forgeUrl: forgeUrl.replace(/\/+$/, ""), forgeKey };
+function getClient(): StorageClient {
+  if (!client) {
+    getStorageConfig();
+    client = new S3Client({
+      endpoint: ENV.s3Endpoint,
+      region: ENV.s3Region,
+      // R2 (and most S3-compatible services) expect path-style addressing.
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: ENV.s3AccessKeyId,
+        secretAccessKey: ENV.s3SecretAccessKey,
+      },
+    });
+  }
+  return client;
+}
+
+/** Test hook: replace the S3 client and presigner (pass nulls to reset). */
+export function setStorageClientForTests(
+  testClient: StorageClient | null,
+  testPresign: typeof getSignedUrl | null = null,
+) {
+  client = testClient;
+  presign = testPresign ?? getSignedUrl;
 }
 
 function normalizeKey(relKey: string): string {
   return relKey.replace(/^\/+/, "");
+}
+
+/**
+ * Whether a storage key is safe to look up: non-empty, relative (no leading
+ * slash), no `..` path segments, backslashes or control characters.
+ */
+export function isSafeStorageKey(key: string): boolean {
+  if (!key || key.length > 1024) return false;
+  if (key.startsWith("/") || key.includes("\\")) return false;
+  if (/[\u0000-\u001f\u007f]/.test(key)) return false;
+  if (key.split("/").some(segment => segment === ".." || segment === "." || segment === "")) return false;
+  return true;
 }
 
 function appendHashSuffix(relKey: string): string {
@@ -33,65 +84,32 @@ export async function storagePut(
   data: Buffer | Uint8Array | string,
   contentType = "application/octet-stream",
 ): Promise<{ key: string; url: string }> {
-  const { forgeUrl, forgeKey } = getForgeConfig();
+  const { bucket } = getStorageConfig();
   const key = appendHashSuffix(normalizeKey(relKey));
 
-  // 1. Get presigned PUT URL from Forge
-  const presignUrl = new URL("v1/storage/presign/put", forgeUrl + "/");
-  presignUrl.searchParams.set("path", key);
+  await getClient().send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: typeof data === "string" ? Buffer.from(data) : data,
+      ContentType: contentType,
+    }),
+  );
 
-  const presignResp = await fetch(presignUrl, {
-    headers: { Authorization: `Bearer ${forgeKey}` },
-  });
-
-  if (!presignResp.ok) {
-    const msg = await presignResp.text().catch(() => presignResp.statusText);
-    throw new Error(`Storage presign failed (${presignResp.status}): ${msg}`);
-  }
-
-  const { url: s3Url } = (await presignResp.json()) as { url: string };
-  if (!s3Url) throw new Error("Forge returned empty presign URL");
-
-  // 2. PUT file directly to S3
-  const blob =
-    typeof data === "string"
-      ? new Blob([data], { type: contentType })
-      : new Blob([data as any], { type: contentType });
-
-  const uploadResp = await fetch(s3Url, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: blob,
-  });
-
-  if (!uploadResp.ok) {
-    throw new Error(`Storage upload to S3 failed (${uploadResp.status})`);
-  }
-
-  return { key, url: `/manus-storage/${key}` };
+  return { key, url: `${STORAGE_ROUTE_PREFIX}/${key}` };
 }
 
 export async function storageGet(relKey: string): Promise<{ key: string; url: string }> {
   const key = normalizeKey(relKey);
-  return { key, url: `/manus-storage/${key}` };
+  return { key, url: `${STORAGE_ROUTE_PREFIX}/${key}` };
 }
 
 export async function storageGetSignedUrl(relKey: string): Promise<string> {
-  const { forgeUrl, forgeKey } = getForgeConfig();
+  const { bucket } = getStorageConfig();
   const key = normalizeKey(relKey);
-
-  const getUrl = new URL("v1/storage/presign/get", forgeUrl + "/");
-  getUrl.searchParams.set("path", key);
-
-  const resp = await fetch(getUrl, {
-    headers: { Authorization: `Bearer ${forgeKey}` },
-  });
-
-  if (!resp.ok) {
-    const msg = await resp.text().catch(() => resp.statusText);
-    throw new Error(`Storage signed URL failed (${resp.status}): ${msg}`);
-  }
-
-  const { url } = (await resp.json()) as { url: string };
-  return url;
+  return presign(
+    getClient() as S3Client,
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { expiresIn: SIGNED_URL_TTL_SECONDS },
+  );
 }

@@ -11,6 +11,7 @@ describe("final review proof approval", () => {
     expect(text).toContain("Milo meets the moon");
     expect(text).toContain("PAGE 1");
     expect(text).not.toContain("/manus-storage/");
+    expect(text).not.toContain("/storage/");
   });
 
   it("requires page review and comment resolution before final approval", () => {

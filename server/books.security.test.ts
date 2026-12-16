@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProtectedFrame, encryptPrivateAsset } from "./routers/books";
 
 describe("private book asset protection", () => {
+  beforeEach(() => {
+    vi.stubEnv("ASSET_ENCRYPTION_KEY", "test-asset-key");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("encrypts uploaded source bytes before they can be persisted", () => {
     const source = Buffer.from("private-child-image-bytes");
     const encrypted = encryptPrivateAsset(source);
@@ -27,5 +34,6 @@ describe("private book asset protection", () => {
     expect(svg).toContain("MEMORYBOOK PREVIEW");
     expect(svg).toContain("The day we met the moon");
     expect(svg).not.toContain("/manus-storage/");
+    expect(svg).not.toContain("/storage/");
   });
 });
