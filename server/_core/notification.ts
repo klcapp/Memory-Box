@@ -58,9 +58,10 @@ const validatePayload = (input: NotificationPayload): NotificationPayload => {
 };
 
 /**
- * Dispatches a project-owner notification through the Manus Notification Service.
- * Returns `true` if the request was accepted, `false` when the upstream service
- * cannot be reached (callers can fall back to email/slack). Validation errors
+ * Dispatches a project-owner notification through the Manus Notification Service
+ * when it is configured (BUILT_IN_FORGE_API_URL/KEY). Returns `true` if the
+ * request was accepted, `false` when the service is not configured (the
+ * default outside Manus) or cannot be reached. Validation errors
  * bubble up as TRPC errors so callers can fix the payload.
  */
 export async function notifyOwner(
@@ -68,18 +69,13 @@ export async function notifyOwner(
 ): Promise<boolean> {
   const { title, content } = validatePayload(payload);
 
-  if (!ENV.forgeApiUrl) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Notification service URL is not configured.",
-    });
-  }
-
-  if (!ENV.forgeApiKey) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Notification service API key is not configured.",
-    });
+  // The owner-notification service only exists on Manus. Outside Manus this is
+  // a no-op: in-app notifications are unaffected.
+  if (!ENV.forgeApiUrl || !ENV.forgeApiKey) {
+    console.info(
+      `[Notification] Owner notification service not configured; skipped "${title.slice(0, 80)}"`
+    );
+    return false;
   }
 
   const endpoint = buildEndpointUrl(ENV.forgeApiUrl);
