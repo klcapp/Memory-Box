@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeLLM = vi.hoisted(() => vi.fn());
-const database = vi.hoisted(() => ({ select: vi.fn(), insert: vi.fn() }));
+const database = vi.hoisted(() => ({ select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() }));
 const getBookForOwner = vi.hoisted(() => vi.fn());
 vi.mock("./_core/llm", () => ({ invokeLLM }));
 vi.mock("./db", () => ({ getDb: vi.fn(async () => database) }));
@@ -16,8 +16,13 @@ describe("Liv cost controls", () => {
     invokeLLM.mockReset();
     database.select.mockReset();
     database.insert.mockReset();
+    database.update.mockReset();
+    database.delete.mockReset();
     database.select.mockReturnValue({ from: () => ({ where: async () => [] }) });
-    database.insert.mockReturnValue({ values: () => ({ onDuplicateKeyUpdate: async () => ({}) }) });
+    // insert(...).values(...) is awaited for usage reservations and chained for preferences.
+    database.insert.mockReturnValue({ values: vi.fn(() => Object.assign(Promise.resolve([{ insertId: 41 }]), { onDuplicateKeyUpdate: async () => ({}) })) });
+    database.update.mockReturnValue({ set: () => ({ where: async () => ({}) }) });
+    database.delete.mockReturnValue({ where: async () => ({}) });
     getBookForOwner.mockResolvedValue({ id: 11, ownerId: 7, title: "A story" });
   });
 
@@ -59,5 +64,34 @@ describe("Liv cost controls", () => {
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ highQualityFinalPolish: 1 }] }) }) });
     const usage = await livRouter.createCaller(context).getUsage();
     expect(usage.highQualityFinalPolish).toBe(true);
+  });
+
+  it("reserves usage before calling the model and keeps it when the call succeeds", async () => {
+    const order: string[] = [];
+    database.insert.mockImplementation(() => { order.push("reserve"); return { values: () => Promise.resolve([{ insertId: 41 }]) }; });
+    invokeLLM.mockImplementation(async () => { order.push("model"); return { choices: [{ message: { content: "Try a shorter caption." } }], usage: { prompt_tokens: 50, completion_tokens: 12 } }; });
+    await livRouter.createCaller(context).ask({ messages: [{ role: "user", content: "Caption ideas?" }] });
+    expect(order).toEqual(["reserve", "model"]);
+    expect(database.update).toHaveBeenCalled();
+    expect(database.delete).not.toHaveBeenCalled();
+  });
+
+  it("releases the reserved usage and hides provider details when the model call fails", async () => {
+    invokeLLM.mockRejectedValue(new Error("LLM invoke failed: 500 – internal provider detail"));
+    const error = await livRouter.createCaller(context).ask({ messages: [{ role: "user", content: "Hello" }] }).catch(caught => caught);
+    expect(error).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    expect(String(error.message)).not.toContain("provider detail");
+    expect(database.delete).toHaveBeenCalled();
+  });
+
+  it("checks the quota for parallel requests one at a time", async () => {
+    const used: Array<{ feature: string; requestUnits: number; promptTokens: number; completionTokens: number }> = Array.from({ length: 29 }, () => ({ feature: "guidance", requestUnits: 1, promptTokens: 0, completionTokens: 0 }));
+    database.select.mockReturnValue({ from: () => ({ where: async () => [...used] }) });
+    database.insert.mockReturnValue({ values: (row: { feature: string; requestUnits: number }) => { used.push({ ...row, promptTokens: 0, completionTokens: 0 }); return Promise.resolve([{ insertId: used.length }]); } });
+    invokeLLM.mockResolvedValue({ choices: [{ message: { content: "Sure." } }] });
+    const caller = livRouter.createCaller({ ...context, user: { ...context.user, id: 99 } });
+    const results = await Promise.allSettled([1, 2, 3].map(() => caller.ask({ messages: [{ role: "user", content: "Hi" }] })));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(invokeLLM).toHaveBeenCalledTimes(1);
   });
 });

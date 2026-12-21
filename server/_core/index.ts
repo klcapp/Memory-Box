@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import { securityHeaders } from "./securityHeaders";
 import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
@@ -36,9 +37,12 @@ async function startServer() {
   // req.protocol / secure cookies reflect the original https request.
   app.set("trust proxy", 1);
   const server = createServer(app);
-  // Configure body parser with larger size limit for file uploads
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.disable("x-powered-by");
+  app.use(securityHeaders(process.env.NODE_ENV === "production"));
+  // Image uploads arrive as base64 in JSON (5 MB file -> ~7 MB body). Every
+  // other request is small, so it gets a tight limit.
+  app.use("/api/trpc/assets.upload", express.json({ limit: "8mb" }));
+  app.use(express.json({ limit: "200kb" }));
   registerStorageProxy(app);
   registerOAuthRoutes(app);
   // tRPC API

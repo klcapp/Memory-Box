@@ -167,4 +167,16 @@ describe("collaboration activity routes", () => {
     mocks.invokeLLM.mockRejectedValue(new Error("Service unavailable"));
     await expect(livCaller().recommendProofNote({ bookType: "photo album", recentEdits: ["Jamie updated a collage"], templates: [{ name: "Cover refinement", category: "cover and layout", content: "Review the cover balance." }] })).resolves.toMatchObject({ templateName: "Cover refinement" });
   });
+
+  it("invites a first-time collaborator and still refuses a duplicate invitation", async () => {
+    mocks.getBookForOwner.mockResolvedValue({ id: 4, ownerId: 7, title: "Our summer" });
+    const fresh = createDb([[]]);
+    mocks.getDb.mockResolvedValue(fresh.db);
+    await expect(caller().inviteCollaborator({ bookId: 4, email: "new.person@example.com", role: "editor" })).resolves.toMatchObject({ status: "invited" });
+    expect(fresh.inserts[0]).toMatchObject({ email: "new.person@example.com", status: "invited" });
+
+    const duplicate = createDb([[{ id: 12, bookId: 4, email: "new.person@example.com", status: "invited", role: "editor" }]]);
+    mocks.getDb.mockResolvedValue(duplicate.db);
+    await expect(caller().inviteCollaborator({ bookId: 4, email: "new.person@example.com", role: "editor" })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
 });

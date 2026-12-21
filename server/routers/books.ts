@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { bookAssets, bookPages, books, notifications, orders, pageRevisionHistory, storyAlternatives } from "../../drizzle/schema";
 import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES } from "../bookTypes";
@@ -8,7 +8,8 @@ import { getDb } from "../db";
 import { encryptPrivateAsset } from "../assetCrypto";
 import { storagePut } from "../storage";
 import { invokeLLM } from "../_core/llm";
-import { protectedProcedure, router } from "../_core/trpc";
+import { protectedProcedure, router, rateLimit } from "../_core/trpc";
+import { aiBurstLimit, rethrowAsFriendly, runMeteredAi } from "./liv";
 
 const safeBookInput = z.object({
   bookType: z.enum(BOOK_TYPES),
@@ -24,6 +25,17 @@ const safeBookInput = z.object({
   characterName: z.string().trim().max(60).optional(),
   characterLook: z.enum(["freckles", "curls", "braids", "glasses", "adventurer"]).optional(),
 });
+
+export const MAX_PAGES_PER_BOOK = 100;
+export const MAX_ASSETS_PER_BOOK = 300;
+
+/** Checks the file's first bytes, so a renamed file can't pass as an image. */
+export function matchesImageSignature(bytes: Buffer, mimeType: string) {
+  if (mimeType === "image/jpeg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mimeType === "image/png") return bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mimeType === "image/webp") return bytes.length > 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  return false;
+}
 
 function hidePrivateAssetDetails(asset: { id: number; fileName: string; assetKind: string; createdAt: Date }) {
   return { id: asset.id, fileName: asset.fileName, assetKind: asset.assetKind, createdAt: asset.createdAt };
@@ -110,7 +122,7 @@ export const bookRouter = router({
     };
   }),
 
-  suggestStory: protectedProcedure.input(z.object({
+  suggestStory: protectedProcedure.use(aiBurstLimit()).input(z.object({
     bookId: z.number().int().positive(),
     theme: z.enum(["bedtime", "adventure", "friendship", "family celebration", "new beginnings"]),
     photoNotes: z.string().trim().max(1000).default(""),
@@ -121,33 +133,32 @@ export const bookRouter = router({
     if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "Only the book owner can request a story suggestion." });
     const assets = await getPrivateAssetSummaries(book.id, ctx.user.id);
     const assetSummary = assets.length ? `${assets.length} private ${assets.map(asset => asset.assetKind).join(", ")} asset(s) are available. Use only the guardian's notes below; do not infer facts about people from file names.` : "No image assets have been uploaded yet.";
-    try {
-      const response = await invokeLLM({
-        model: "gpt-5-mini",
-        maxTokens: 700,
-        messages: [
-          { role: "system", content: "You write original, gentle, age-appropriate children's book ideas. Never identify people from images, make medical or sensitive claims, or mention private storage. Respect supplied names and notes. Return only the requested JSON." },
-          { role: "user", content: `Create a warm story suggestion for a personalised ${book.bookType}. Theme: ${input.theme}. Main character name: ${input.characterName || book.characterName || "the child"}. Guardian's image notes: ${input.photoNotes || "No notes supplied; keep scenes imaginative and general."}. Existing opening: ${input.storyStart || "None"}. Asset context: ${assetSummary}. Produce an engaging 150-220 word story with 3-4 page moments.` },
-        ],
-        responseFormat: { type: "json_schema", json_schema: { name: "story_suggestion", strict: true, schema: { type: "object", properties: { title: { type: "string" }, story: { type: "string" }, pageMoments: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 4 } }, required: ["title", "story", "pageMoments"], additionalProperties: false } } },
-      });
-      const content = response.choices[0]?.message.content;
-      if (typeof content !== "string") throw new Error("Story suggestion was empty.");
-      const suggestion = parseStorySuggestion(content);
-      const db = await getDb();
-      if (!db) throw new Error("Database connection is unavailable.");
-      const [result] = await db.insert(storyAlternatives).values({
-        bookId: book.id,
-        ownerId: ctx.user.id,
-        theme: input.theme,
-        title: suggestion.title,
-        story: suggestion.story,
-        pageMoments: JSON.stringify(suggestion.pageMoments),
-      });
-      return { id: Number(result.insertId), ...suggestion };
-    } catch (error) {
-      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error instanceof Error ? error.message : "Unable to create a story suggestion." });
-    }
+    // Story suggestions use the larger model, so they cost the same as a high-quality final polish.
+    const suggestion = await runMeteredAi(ctx.user.id, "final polish", { model: "gpt-5-mini", maxCompletionTokens: 700, requestUnits: 3 }, async () => {
+        const response = await invokeLLM({
+          model: "gpt-5-mini",
+          maxTokens: 700,
+          messages: [
+            { role: "system", content: "You write original, gentle, age-appropriate children's book ideas. Never identify people from images, make medical or sensitive claims, or mention private storage. Respect supplied names and notes. Return only the requested JSON." },
+            { role: "user", content: `Create a warm story suggestion for a personalised ${book.bookType}. Theme: ${input.theme}. Main character name: ${input.characterName || book.characterName || "the child"}. Guardian's image notes: ${input.photoNotes || "No notes supplied; keep scenes imaginative and general."}. Existing opening: ${input.storyStart || "None"}. Asset context: ${assetSummary}. Produce an engaging 150-220 word story with 3-4 page moments.` },
+          ],
+          responseFormat: { type: "json_schema", json_schema: { name: "story_suggestion", strict: true, schema: { type: "object", properties: { title: { type: "string" }, story: { type: "string" }, pageMoments: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 4 } }, required: ["title", "story", "pageMoments"], additionalProperties: false } } },
+        });
+        const content = response.choices[0]?.message.content;
+        if (typeof content !== "string") throw new Error("Story suggestion was empty.");
+        return { result: parseStorySuggestion(content), usage: response.usage };
+    }).catch(rethrowAsFriendly("We couldn't write a story suggestion just now. Please try again in a moment."));
+    const db = await getDb();
+    if (!db) throw new Error("Database connection is unavailable.");
+    const [result] = await db.insert(storyAlternatives).values({
+      bookId: book.id,
+      ownerId: ctx.user.id,
+      theme: input.theme,
+      title: suggestion.title,
+      story: suggestion.story,
+      pageMoments: JSON.stringify(suggestion.pageMoments),
+    });
+    return { id: Number(result.insertId), ...suggestion };
   }),
 
   listStoryAlternatives: protectedProcedure.input(z.object({ bookId: z.number().int().positive() })).query(async ({ ctx, input }) => {
@@ -187,6 +198,7 @@ export const bookRouter = router({
     if (!canEditBook(access.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Viewer collaborators cannot edit pages." });
     const book = access.book;
     const pageCount = await getBookPageCount(input.bookId);
+    if (pageCount >= MAX_PAGES_PER_BOOK) throw new TRPCError({ code: "BAD_REQUEST", message: `A book can have up to ${MAX_PAGES_PER_BOOK} pages.` });
     const [result] = await db.insert(bookPages).values({ bookId: input.bookId, pageNumber: pageCount + 1, layout: input.layout, content: input.content });
     const pageId = Number(result.insertId);
     await db.insert(pageRevisionHistory).values({ bookId: book.id, pageId, actorUserId: ctx.user.id, actorName: ctx.user.name ?? "Book collaborator", action: "created", layout: input.layout, contentSnapshot: input.content });
@@ -225,7 +237,7 @@ export const bookRouter = router({
 });
 
 export const assetRouter = router({
-  upload: protectedProcedure.input(z.object({
+  upload: protectedProcedure.use(rateLimit("upload", 40, 60_000)).input(z.object({
     bookId: z.number().int().positive(),
     fileName: z.string().trim().min(1).max(160),
     mimeType: z.string().regex(/^image\/(jpeg|png|webp)$/),
@@ -236,10 +248,14 @@ export const assetRouter = router({
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
     const book = await getBookForOwner(input.bookId, ctx.user.id);
     if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "Only the book owner can upload assets." });
-    const base64 = input.dataUrl.split(",")[1];
+    const [header, base64] = input.dataUrl.split(",", 2);
+    if (header !== `data:${input.mimeType};base64`) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload JPEG, PNG or WebP images only." });
     if (!base64) throw new TRPCError({ code: "BAD_REQUEST", message: "The image could not be read." });
     const bytes = Buffer.from(base64, "base64");
     if (bytes.byteLength > 5 * 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "Images must be smaller than 5 MB." });
+    if (!matchesImageSignature(bytes, input.mimeType)) throw new TRPCError({ code: "BAD_REQUEST", message: "That file isn't a JPEG, PNG or WebP image." });
+    const [{ assetCount }] = await db.select({ assetCount: count() }).from(bookAssets).where(eq(bookAssets.bookId, book.id));
+    if (assetCount >= MAX_ASSETS_PER_BOOK) throw new TRPCError({ code: "BAD_REQUEST", message: `A book can hold up to ${MAX_ASSETS_PER_BOOK} images.` });
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "-");
     const fileKey = `private-books/${ctx.user.id}/${book.id}/${Date.now()}-${safeName}`;
     const saved = await storagePut(fileKey, encryptPrivateAsset(bytes), "application/octet-stream");

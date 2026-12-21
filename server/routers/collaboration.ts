@@ -1,11 +1,14 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, count, desc, eq, gt } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { bookCollaborators, bookPages, books, collaborationNotifications, collaborationPresence, collaboratorPageComments, pageRevisionHistory, printReadinessChecklists, printVendorHandoffs, proofApprovals, proofNoteTemplates, proofVersionNotes, proofVersionSnapshots, reusablePageTemplates, reviewAssignments, reviewComments, sharedPreviewLinks, users } from "../../drizzle/schema";
 import { canEditBook, getBookAccess, getBookForOwner, getBookPages } from "../books";
 import { getDb } from "../db";
-import { adminProcedure, publicProcedure, protectedProcedure, router } from "../_core/trpc";
+import { adminProcedure, publicProcedure, protectedProcedure, rateLimit, router } from "../_core/trpc";
+
+/** Family review links are public, so comments per link are capped. */
+export const MAX_COMMENTS_PER_REVIEW_LINK = 200;
 
 const pageLayoutSchema = z.enum(["full image", "two-up", "story spread", "dedication", "collage", "comic", "freeform"]);
 const blockSchema = z.object({ id: z.string().min(1).max(140), kind: z.enum(["image", "text"]), label: z.string().max(160), content: z.string().max(4000) });
@@ -247,7 +250,7 @@ export const collaborationRouter = router({
     return db.select({ id: reviewComments.id, reviewerName: reviewComments.reviewerName, comment: reviewComments.comment, ownerReply: reviewComments.ownerReply, ownerRepliedAt: reviewComments.ownerRepliedAt, resolvedAt: reviewComments.resolvedAt, createdAt: reviewComments.createdAt }).from(reviewComments).where(and(eq(reviewComments.sharedPreviewLinkId, link.id), eq(reviewComments.pageNumber, input.page)));
   }),
 
-  addReviewComment: publicProcedure.input(reviewCommentInputSchema).mutation(async ({ input }) => {
+  addReviewComment: publicProcedure.use(rateLimit("review-comment", 20, 10 * 60_000)).input(reviewCommentInputSchema).mutation(async ({ input }) => {
     const db = await getDb();
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
     const links = await db.select().from(sharedPreviewLinks).where(eq(sharedPreviewLinks.tokenHash, hashReviewToken(input.token))).limit(1);
@@ -255,6 +258,8 @@ export const collaborationRouter = router({
     if (!link || !isReviewLinkAvailable(link)) throw new TRPCError({ code: "NOT_FOUND", message: "This family review link has expired or is unavailable." });
     const pageCount = (await getBookPages(link.bookId)).length + 2;
     if (input.page > pageCount) throw new TRPCError({ code: "BAD_REQUEST", message: "This page is outside the shared preview." });
+    const [{ commentCount }] = await db.select({ commentCount: count() }).from(reviewComments).where(eq(reviewComments.sharedPreviewLinkId, link.id));
+    if (commentCount >= MAX_COMMENTS_PER_REVIEW_LINK) throw new TRPCError({ code: "BAD_REQUEST", message: "This review link has reached its comment limit. Ask the book owner for a new link." });
     const [result] = await db.insert(reviewComments).values(buildReviewCommentRecord(link.id, input));
     return { id: Number(result.insertId) };
   }),
@@ -311,7 +316,7 @@ export const collaborationRouter = router({
     const email = normalizeCollaboratorEmail(input.email);
     if (ctx.user.email && email === normalizeCollaboratorEmail(ctx.user.email)) throw new TRPCError({ code: "BAD_REQUEST", message: "Book owners already have full access." });
     const existing = await db.select().from(bookCollaborators).where(and(eq(bookCollaborators.bookId, book.id), eq(bookCollaborators.email, email))).limit(1);
-    if (existing[0]?.status !== "removed") throw new TRPCError({ code: "CONFLICT", message: "This collaborator is already invited." });
+    if (existing[0] && existing[0].status !== "removed") throw new TRPCError({ code: "CONFLICT", message: "This collaborator is already invited." });
     if (existing[0]) {
       await db.update(bookCollaborators).set({ role: input.role, status: "invited", acceptedByUserId: null, acceptedAt: null, removedAt: null }).where(eq(bookCollaborators.id, existing[0].id));
       await db.insert(collaborationNotifications).values({ recipientEmail: email, bookId: book.id, notificationType: "invitation", message: `You have been invited to collaborate on “${book.title}” as an ${input.role}.` });
@@ -466,7 +471,7 @@ export const collaborationRouter = router({
     return { success: true };
   }),
 
-  generateWatermarkedProof: protectedProcedure.input(z.object({ bookId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+  generateWatermarkedProof: protectedProcedure.use(rateLimit("proof", 10, 60_000)).input(z.object({ bookId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
     const book = await getBookForOwner(input.bookId, ctx.user.id);
     if (!book) throw new TRPCError({ code: "NOT_FOUND" });
     const db = await getDb();

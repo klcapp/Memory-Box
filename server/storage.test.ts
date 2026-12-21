@@ -4,7 +4,7 @@ import { request, type Server } from "node:http";
 import { PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isSafeStorageKey, setStorageClientForTests, storageGet, storageGetSignedUrl, storagePut } from "./storage";
-import { registerStorageProxy } from "./_core/storageProxy";
+import { registerStorageProxy, storageAccess } from "./_core/storageProxy";
 import { sdk } from "./_core/sdk";
 
 const send = vi.fn(async (_command: unknown) => ({}));
@@ -102,12 +102,22 @@ describe("storage download route", () => {
 
   it("redirects signed-in users to a presigned URL on /storage and the /manus-storage alias", async () => {
     vi.spyOn(sdk, "authenticateRequest").mockResolvedValue({ id: 1 } as never);
+    vi.spyOn(storageAccess, "canRead").mockResolvedValue(true);
     for (const prefix of ["/storage", "/manus-storage"]) {
       const response = await fetch(`${baseUrl}${prefix}/private-books/1/photo.jpg`, { redirect: "manual" });
       expect(response.status).toBe(307);
       expect(response.headers.get("location")).toBe("https://bucket.r2.example/private-books/1/photo.jpg?X-Amz-Signature=test");
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
+  });
+
+  it("returns 404 when the signed-in user cannot open the book that owns the file", async () => {
+    vi.spyOn(sdk, "authenticateRequest").mockResolvedValue({ id: 2, email: "other@example.com" } as never);
+    const canRead = vi.spyOn(storageAccess, "canRead").mockResolvedValue(false);
+    const response = await fetch(`${baseUrl}/storage/private-books/1/photo.jpg`, { redirect: "manual" });
+    expect(response.status).toBe(404);
+    expect(canRead).toHaveBeenCalledWith("private-books/1/photo.jpg", expect.objectContaining({ id: 2 }));
+    expect(presign).not.toHaveBeenCalled();
   });
 
   it("rejects traversal and absolute keys before touching storage", async () => {
