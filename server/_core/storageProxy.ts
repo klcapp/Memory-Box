@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { isSafeStorageKey, storageGetSignedUrl } from "../storage";
+import { isSafeStorageKey, localStorageDir, readLocalObject, storageGetSignedUrl } from "../storage";
 import { eq } from "drizzle-orm";
 import { bookAssets } from "../../drizzle/schema";
 import { getBookAccess } from "../books";
@@ -46,6 +46,11 @@ export function registerStorageProxy(app: Express) {
     }
 
     try {
+      if (localStorageDir()) {
+        res.set("Cache-Control", "private, no-store");
+        res.type("application/octet-stream").send(await readLocalObject(key));
+        return;
+      }
       const url = await storageGetSignedUrl(key);
       res.redirect(307, url);
     } catch (err) {

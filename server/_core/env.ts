@@ -109,6 +109,9 @@ export function findMissingProductionEnv(
  */
 export function assertProductionConfig(env: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV !== "production") return;
+  for (const localOnly of ["DEMO_LOGIN", "LOCAL_STORAGE_DIR"]) {
+    if (env[localOnly]) throw new Error(`${localOnly} is for local demos only and must not be set in production.`);
+  }
   const missing = findMissingProductionEnv(env);
   if (missing.length > 0) {
     throw new Error(

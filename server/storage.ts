@@ -5,6 +5,8 @@
 
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { ENV } from "./_core/env";
 
 export const STORAGE_ROUTE_PREFIX = "/storage";
@@ -14,6 +16,29 @@ type StorageClient = Pick<S3Client, "send">;
 
 let client: StorageClient | null = null;
 let presign: typeof getSignedUrl = getSignedUrl;
+
+/**
+ * Local demo only: keep files in a folder on this computer instead of a
+ * bucket. Ignored in production (assertProductionConfig refuses to start
+ * with it set).
+ */
+export function localStorageDir(): string | null {
+  const dir = process.env.LOCAL_STORAGE_DIR;
+  if (!dir || process.env.NODE_ENV === "production") return null;
+  return path.resolve(dir);
+}
+
+function localPath(key: string): string {
+  const root = localStorageDir()!;
+  const full = path.resolve(root, key);
+  if (!full.startsWith(root + path.sep)) throw new Error("Invalid storage key");
+  return full;
+}
+
+/** Local demo only: the stored bytes for `key`. */
+export async function readLocalObject(relKey: string): Promise<Buffer> {
+  return readFile(localPath(normalizeKey(relKey)));
+}
 
 function getStorageConfig() {
   const missing = [
@@ -84,8 +109,14 @@ export async function storagePut(
   data: Buffer | Uint8Array | string,
   contentType = "application/octet-stream",
 ): Promise<{ key: string; url: string }> {
-  const { bucket } = getStorageConfig();
   const key = appendHashSuffix(normalizeKey(relKey));
+  if (localStorageDir()) {
+    const file = localPath(key);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, typeof data === "string" ? Buffer.from(data) : data);
+    return { key, url: `${STORAGE_ROUTE_PREFIX}/${key}` };
+  }
+  const { bucket } = getStorageConfig();
 
   await getClient().send(
     new PutObjectCommand({

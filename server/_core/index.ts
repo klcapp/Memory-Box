@@ -5,6 +5,7 @@ import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
+import { registerDemoLogin } from "./demoLogin";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
@@ -44,6 +45,8 @@ async function startServer() {
   app.use("/api/trpc/assets.upload", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "200kb" }));
   registerStorageProxy(app);
+  // Local demo only (DEMO_LOGIN=1, never in production); must come before OAuth.
+  registerDemoLogin(app);
   registerOAuthRoutes(app);
   // tRPC API
   app.use(

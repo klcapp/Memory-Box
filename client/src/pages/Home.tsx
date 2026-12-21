@@ -81,7 +81,7 @@ export default function Home() {
           <div>
             <div className="shelf mx-auto flex max-w-[560px] items-end justify-center gap-[clamp(14px,3vw,32px)] px-2">
               {shelfBooks.map((book, index) => (
-                <Link key={book.flow} href={`/create/${book.flow}`} aria-label={`Make a ${book.name.toLowerCase()}`} className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#E8B866] focus-visible:ring-offset-8 focus-visible:ring-offset-[#2E4254]">
+                <Link key={book.flow} href={`/create/${book.flow}`} aria-label={`Make ${book.name === "Occasion book" ? "an" : "a"} ${book.name.toLowerCase()}`} className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#E8B866] focus-visible:ring-offset-8 focus-visible:ring-offset-[#2E4254]">
                   <Book3D title={book.title} cloth={book.cloth} finish={book.finish} width={book.width} thickness={book.thickness} turn={index === 0 ? 6 : index === 2 ? -6 : 0} responsive />
                 </Link>
               ))}

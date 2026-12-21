@@ -71,3 +71,20 @@ describe("shared rate-limit store", () => {
     expect(await hitSharedLimit(db as never, "ai:user:1", 2, 60_000, now + 60_000)).toBe(true);
   });
 });
+
+describe("local demo switches", () => {
+  it("demo sign-in is off in production and unless DEMO_LOGIN=1", async () => {
+    const { demoLoginEnabled, isLoopback } = await import("./_core/demoLogin");
+    expect(demoLoginEnabled({ NODE_ENV: "production", DEMO_LOGIN: "1" })).toBe(false);
+    expect(demoLoginEnabled({ NODE_ENV: "development" })).toBe(false);
+    expect(demoLoginEnabled({ NODE_ENV: "development", DEMO_LOGIN: "1" })).toBe(true);
+    expect(isLoopback({ socket: { remoteAddress: "127.0.0.1" } } as never)).toBe(true);
+    expect(isLoopback({ socket: { remoteAddress: "10.0.0.8" } } as never)).toBe(false);
+  });
+
+  it("production refuses to start with demo settings", async () => {
+    const { assertProductionConfig } = await import("./_core/env");
+    expect(() => assertProductionConfig({ NODE_ENV: "production", DEMO_LOGIN: "1" })).toThrow("local demos only");
+    expect(() => assertProductionConfig({ NODE_ENV: "production", LOCAL_STORAGE_DIR: "/tmp/x" })).toThrow("local demos only");
+  });
+});
