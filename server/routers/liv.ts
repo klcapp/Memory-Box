@@ -1,12 +1,12 @@
 import { TRPCError } from "@trpc/server";
 import { and, eq, gte } from "drizzle-orm";
 import { z } from "zod";
-import { aiPreferences, aiUsageEvents } from "../../drizzle/schema";
+import { aiPreferences, aiUsageEvents, users } from "../../drizzle/schema";
 import { getBookForOwner } from "../books";
 import { getDb } from "../db";
 import { invokeLLM } from "../_core/llm";
 import { protectedProcedure, rateLimit, router } from "../_core/trpc";
-import { withOwnerLock } from "../_core/rateLimit";
+import { usesSharedStore, withOwnerLock } from "../_core/rateLimit";
 
 const messageSchema = z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(360) });
 const pageContextSchema = z.object({ bookType: z.string().trim().max(40), pageNumber: z.number().int().min(1).max(100), layout: z.string().trim().max(40), textBlocks: z.array(z.string().trim().max(240)).max(4), familyComments: z.array(z.string().trim().max(240)).max(4).default([]), collaborationActivity: z.array(z.string().trim().max(160)).max(4).default([]) });
@@ -42,12 +42,29 @@ async function currentUsage(ownerId: number) {
   return { db, events };
 }
 
-async function assertQuota(ownerId: number, requestUnits: number) {
-  const { db, events } = await currentUsage(ownerId);
-  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI usage tracking is unavailable." });
-  const usage = summarizeAiUsage(events);
-  if (usage.used + requestUnits > MONTHLY_AI_REQUEST_QUOTA) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Your monthly AI request quota has been reached." });
-  return db;
+type Database = NonNullable<Awaited<ReturnType<typeof getDb>>>;
+type UsageSelection = ReturnType<typeof selectLivModel>;
+
+/** Checks the monthly quota and writes the usage row, on one connection. */
+async function checkQuotaAndReserve(conn: Pick<Database, "select" | "insert">, ownerId: number, feature: UsageFeature, selection: UsageSelection) {
+  const events = await conn.select().from(aiUsageEvents).where(and(eq(aiUsageEvents.ownerId, ownerId), gte(aiUsageEvents.createdAt, monthStart())));
+  if (summarizeAiUsage(events).used + selection.requestUnits > MONTHLY_AI_REQUEST_QUOTA) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Your monthly AI request quota has been reached." });
+  const [reserved] = await conn.insert(aiUsageEvents).values({ ownerId, feature, model: selection.model, requestUnits: selection.requestUnits, promptTokens: 0, completionTokens: 0 });
+  return Number(reserved?.insertId);
+}
+
+/**
+ * Reserves quota for one AI request. On a single server an in-process queue is
+ * enough; with the shared store (production) the check and the insert run in a
+ * transaction that locks the owner's `users` row, so requests on different
+ * servers wait for each other.
+ */
+async function reserveUsage(db: Database, ownerId: number, feature: UsageFeature, selection: UsageSelection) {
+  if (!usesSharedStore()) return withOwnerLock(ownerId, () => checkQuotaAndReserve(db, ownerId, feature, selection));
+  return db.transaction(async tx => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for("update");
+    return checkQuotaAndReserve(tx, ownerId, feature, selection);
+  });
 }
 
 type LlmUsage = { prompt_tokens: number; completion_tokens: number };
@@ -55,23 +72,20 @@ type LlmUsage = { prompt_tokens: number; completion_tokens: number };
 /**
  * Charges an AI request against the owner's monthly quota. The usage row is
  * written *before* the model is called (and removed again if the call fails),
- * and requests from the same owner run one at a time, so parallel requests
- * cannot slip past the quota check.
+ * so parallel requests cannot slip past the quota check.
  */
-export async function runMeteredAi<T>(ownerId: number, feature: UsageFeature, selection: ReturnType<typeof selectLivModel>, call: () => Promise<{ result: T; usage?: LlmUsage }>): Promise<T> {
-  return withOwnerLock(ownerId, async () => {
-    const db = await assertQuota(ownerId, selection.requestUnits);
-    const [reserved] = await db.insert(aiUsageEvents).values({ ownerId, feature, model: selection.model, requestUnits: selection.requestUnits, promptTokens: 0, completionTokens: 0 });
-    const usageId = Number(reserved?.insertId);
-    try {
-      const { result, usage } = await call();
-      if (usage && Number.isInteger(usageId)) await db.update(aiUsageEvents).set({ promptTokens: usage.prompt_tokens ?? 0, completionTokens: usage.completion_tokens ?? 0 }).where(eq(aiUsageEvents.id, usageId));
-      return result;
-    } catch (error) {
-      if (Number.isInteger(usageId)) await db.delete(aiUsageEvents).where(eq(aiUsageEvents.id, usageId)).catch(() => undefined);
-      throw error;
-    }
-  });
+export async function runMeteredAi<T>(ownerId: number, feature: UsageFeature, selection: UsageSelection, call: () => Promise<{ result: T; usage?: LlmUsage }>): Promise<T> {
+  const db = await getDb();
+  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI usage tracking is unavailable." });
+  const usageId = await reserveUsage(db, ownerId, feature, selection);
+  try {
+    const { result, usage } = await call();
+    if (usage && Number.isInteger(usageId)) await db.update(aiUsageEvents).set({ promptTokens: usage.prompt_tokens ?? 0, completionTokens: usage.completion_tokens ?? 0 }).where(eq(aiUsageEvents.id, usageId));
+    return result;
+  } catch (error) {
+    if (Number.isInteger(usageId)) await db.delete(aiUsageEvents).where(eq(aiUsageEvents.id, usageId)).catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Keeps quota and rate-limit errors; turns anything else into a plain message (details are logged). */

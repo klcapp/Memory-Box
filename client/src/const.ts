@@ -7,6 +7,8 @@ export { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 // __Host-oauth_state cookie and redirects to Google, so the nonce and `state`
 // can never drift apart on the client. Do NOT call this during render: it
 // navigates immediately.
-export const startLogin = () => {
-  window.location.href = "/api/oauth/login";
+// After sign-in the server sends the person back to `returnTo` (by default the
+// page they are on). The server only accepts paths on this site.
+export const startLogin = (returnTo: string = window.location.pathname + window.location.search) => {
+  window.location.href = `/api/oauth/login?returnTo=${encodeURIComponent(returnTo)}`;
 };

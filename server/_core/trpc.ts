@@ -2,7 +2,7 @@ import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
-import { createRateLimiter } from "./rateLimit";
+import { createLimit } from "./rateLimit";
 
 export const GENERIC_SERVER_ERROR = "Something went wrong on our side. Please try again in a moment.";
 
@@ -73,10 +73,10 @@ export const adminProcedure = t.procedure.use(
  * set, so this is the client address behind Railway's proxy).
  */
 export function rateLimit(name: string, limit: number, windowMs: number) {
-  const limiter = createRateLimiter({ limit, windowMs });
+  const limiter = createLimit({ name, limit, windowMs });
   return t.middleware(async ({ ctx, next }) => {
     const caller = ctx.user ? `user:${ctx.user.id}` : `ip:${ctx.req?.ip ?? "unknown"}`;
-    if (!limiter.hit(`${name}:${caller}`)) {
+    if (!(await limiter.hit(caller))) {
       throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "That's a lot of requests at once. Please wait a minute and try again." });
     }
     return next();

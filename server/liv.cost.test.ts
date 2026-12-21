@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeLLM = vi.hoisted(() => vi.fn());
-const database = vi.hoisted(() => ({ select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() }));
+const database = vi.hoisted(() => ({ select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), transaction: vi.fn() }));
 const getBookForOwner = vi.hoisted(() => vi.fn());
 vi.mock("./_core/llm", () => ({ invokeLLM }));
 vi.mock("./db", () => ({ getDb: vi.fn(async () => database) }));
@@ -93,5 +93,22 @@ describe("Liv cost controls", () => {
     const results = await Promise.allSettled([1, 2, 3].map(() => caller.ask({ messages: [{ role: "user", content: "Hi" }] })));
     expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
     expect(invokeLLM).toHaveBeenCalledTimes(1);
+  });
+
+  it("in production, checks the quota inside a transaction that locks the owner's row", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const steps: string[] = [];
+      const tx = {
+        select: vi.fn((fields?: unknown) => ({ from: () => ({ where: () => fields ? { for: async (mode: string) => { steps.push(`lock:${mode}`); return [{ id: 7 }]; } } : (steps.push("read usage"), Promise.resolve([])) }) })),
+        insert: vi.fn(() => ({ values: async () => { steps.push("reserve"); return [{ insertId: 5 }]; } })),
+      };
+      database.transaction.mockImplementation(async (callback: (t: typeof tx) => Promise<unknown>) => { steps.push("begin"); const result = await callback(tx); steps.push("commit"); return result; });
+      invokeLLM.mockImplementation(async () => { steps.push("model"); return { choices: [{ message: { content: "Sure." } }] }; });
+      await livRouter.createCaller(context).ask({ messages: [{ role: "user", content: "Hi" }] });
+      expect(steps).toEqual(["begin", "lock:update", "read usage", "reserve", "commit", "model"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

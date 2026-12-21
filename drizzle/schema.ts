@@ -1,4 +1,4 @@
-import { int, longtext, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { bigint, int, longtext, mysqlEnum, mysqlTable, primaryKey, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES } from "../server/bookTypes";
 
 /**
@@ -21,6 +21,8 @@ export const users = mysqlTable("users", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+  /** Bumped by "sign out everywhere"; sessions signed with an older value stop working. */
+  sessionVersion: int("sessionVersion").default(0).notNull(),
 });
 
 export type User = typeof users.$inferSelect;
@@ -275,3 +277,13 @@ export const notifications = mysqlTable("notifications", {
   readAt: timestamp("readAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
+
+/**
+ * Shared rate-limit counters, so limits hold when the app runs on more than one
+ * server. One row per limit key and fixed time window; old rows are swept.
+ */
+export const rateLimitHits = mysqlTable("rateLimitHits", {
+  bucketKey: varchar("bucketKey", { length: 191 }).notNull(),
+  windowStart: bigint("windowStart", { mode: "number" }).notNull(),
+  hits: int("hits").default(0).notNull(),
+}, table => [primaryKey({ columns: [table.bucketKey, table.windowStart] })]);

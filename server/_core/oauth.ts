@@ -1,4 +1,4 @@
-import { COOKIE_NAME, SESSION_TTL_MS, OAUTH_STATE_COOKIE, decodeOAuthState, encodeOAuthState } from "@shared/const";
+import { COOKIE_NAME, SESSION_TTL_MS, OAUTH_STATE_COOKIE, decodeOAuthState, encodeOAuthState, safeReturnPath } from "@shared/const";
 import { parse as parseCookieHeader } from "cookie";
 import { randomUUID } from "node:crypto";
 import type { CookieOptions, Express, Request, Response } from "express";
@@ -15,6 +15,8 @@ import {
 import { sdk } from "./sdk";
 
 const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
+/** Remembers which page started sign-in, so the callback can send the person back there. */
+const OAUTH_RETURN_COOKIE = "__Host-mbk_return";
 
 // `__Host-` cookies must be Secure, Path=/ and have no Domain. Browsers accept
 // Secure cookies on http://localhost, so this also works in local development.
@@ -67,6 +69,7 @@ export function registerOAuthRoutes(app: Express, google: GoogleOidcDeps = defau
     const nonce = randomUUID();
     const state = encodeOAuthState({ redirectUri, nonce });
     res.cookie(OAUTH_STATE_COOKIE, nonce, { ...oauthStateCookieOptions, maxAge: OAUTH_STATE_MAX_AGE_MS });
+    res.cookie(OAUTH_RETURN_COOKIE, safeReturnPath(getQueryParam(req, "returnTo")), { ...oauthStateCookieOptions, maxAge: OAUTH_STATE_MAX_AGE_MS });
     res.set("Cache-Control", "no-store");
     res.redirect(302, buildGoogleAuthorizationUrl({ clientId, redirectUri, state, nonce }));
   });
@@ -84,12 +87,15 @@ export function registerOAuthRoutes(app: Express, google: GoogleOidcDeps = defau
     // /api/oauth/login set in the browser that began this login. An attacker
     // can forge `state`, but cannot plant this cookie in the victim's browser.
     const { nonce } = decodeOAuthState(state);
-    const expectedNonce = parseCookieHeader(req.headers.cookie ?? "")[OAUTH_STATE_COOKIE];
+    const requestCookies = parseCookieHeader(req.headers.cookie ?? "");
+    const expectedNonce = requestCookies[OAUTH_STATE_COOKIE];
+    const returnTo = safeReturnPath(requestCookies[OAUTH_RETURN_COOKIE]);
     if (!nonce || nonce !== expectedNonce) {
       res.status(403).json({ error: "invalid oauth state" });
       return;
     }
     res.clearCookie(OAUTH_STATE_COOKIE, oauthStateCookieOptions);
+    res.clearCookie(OAUTH_RETURN_COOKIE, oauthStateCookieOptions);
 
     let identity: Awaited<ReturnType<typeof verifyGoogleIdToken>>;
     try {
@@ -121,14 +127,16 @@ export function registerOAuthRoutes(app: Express, google: GoogleOidcDeps = defau
         { emailVerified: identity.emailVerified }
       );
 
+      const signedIn = await db.getUserByOpenId(openId);
       const sessionToken = await sdk.createSessionToken(openId, {
         name: identity.name || identity.email,
         expiresInMs: SESSION_TTL_MS,
+        sessionVersion: signedIn?.sessionVersion ?? 0,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: SESSION_TTL_MS });
-      res.redirect(302, "/");
+      res.redirect(302, returnTo);
     } catch (error) {
       console.error("[OAuth] Callback failed", error);
       res.status(500).json({ error: "OAuth callback failed" });

@@ -3,6 +3,7 @@ import BookshelfItem from "@/components/BookshelfItem";
 import ReviewLinkManager from "@/components/ReviewLinkManager";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
+import { useState } from "react";
 import { Link, useLocation } from "wouter";
 
 const flowFor: Record<string, string> = { "photo album": "album", "children's storybook": "storybook", newborn: "occasion", "new sibling": "occasion", "big bro/sis": "occasion", birthday: "occasion", bedtime: "occasion" };
@@ -87,7 +88,34 @@ export default function MyBooks() {
             </div>
           </div>
         )}
+
+        <SignOutEverywhere />
       </main>
     </div>
+  );
+}
+
+/** Ends every session on every device, e.g. after using a shared or lost device. */
+function SignOutEverywhere() {
+  const [confirming, setConfirming] = useState(false);
+  const signOutEverywhere = trpc.auth.logoutEverywhere.useMutation({
+    onSuccess: () => { window.location.href = "/"; },
+  });
+  return (
+    <section aria-labelledby="devices-heading" className="mt-24 max-w-xl border-t border-[#E6D6C2] pt-6">
+      <h2 id="devices-heading" className="text-base font-semibold text-[#33251C]">Signed in on a shared or lost device?</h2>
+      <p className="mt-1 text-sm leading-6 text-[#6A5546]">Sign out everywhere, including here. You'll need to sign in again on each device.</p>
+      {confirming ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={() => signOutEverywhere.mutate()} disabled={signOutEverywhere.isPending} className="rounded-full bg-[#8A3B3B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#9C4545] disabled:opacity-60">
+            {signOutEverywhere.isPending ? "Signing out…" : "Sign out on all devices"}
+          </button>
+          <button onClick={() => setConfirming(false)} className="text-sm font-medium text-[#4E3B2E] underline underline-offset-4">Cancel</button>
+        </div>
+      ) : (
+        <button onClick={() => setConfirming(true)} className="mt-4 rounded-full border border-[#C9B29A] px-5 py-2.5 text-sm font-semibold text-[#3B2A20] hover:bg-white">Sign out on all devices</button>
+      )}
+      {signOutEverywhere.isError ? <p role="alert" className="mt-3 text-sm text-[#8A3B3B]">That didn't work. Check your connection and try again.</p> : null}
+    </section>
   );
 }

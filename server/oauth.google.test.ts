@@ -201,4 +201,23 @@ describe("GET /api/oauth/callback", () => {
     expect(response.status).toBe(502);
     expect(db.upsertUser).not.toHaveBeenCalled();
   });
+
+  it("sends the person back to the page that started sign-in", async () => {
+    idTokenToReturn = await signIdToken({});
+    const login = await fetch(`${baseUrl}/api/oauth/login?returnTo=${encodeURIComponent("/create/occasion?occasion=birthday")}`, { redirect: "manual" });
+    const returnCookie = login.headers.getSetCookie().find(cookie => cookie.startsWith("__Host-mbk_return=")) ?? "";
+    expect(returnCookie).toMatch(/HttpOnly/i);
+    const returnValue = returnCookie.split(";")[0];
+    const response = await fetch(`${baseUrl}/api/oauth/callback?code=auth-code&state=${encodeURIComponent(validState())}`, { redirect: "manual", headers: { "x-forwarded-proto": "https", cookie: `${OAUTH_STATE_COOKIE}=${NONCE}; ${returnValue}` } });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/create/occasion?occasion=birthday");
+  });
+
+  it("never sends the person to another site after sign-in", async () => {
+    idTokenToReturn = await signIdToken({});
+    for (const hostile of ["//evil.example/x", "https://evil.example", "/\\evil.example"]) {
+      const response = await fetch(`${baseUrl}/api/oauth/callback?code=auth-code&state=${encodeURIComponent(validState())}`, { redirect: "manual", headers: { "x-forwarded-proto": "https", cookie: `${OAUTH_STATE_COOKIE}=${NONCE}; __Host-mbk_return=${encodeURIComponent(hostile)}` } });
+      expect(response.headers.get("location")).toBe("/");
+    }
+  });
 });

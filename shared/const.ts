@@ -37,3 +37,16 @@ export const decodeOAuthState = (state: string): OAuthState => {
   }
   return { redirectUri: decoded };
 };
+
+/**
+ * Where to send someone after sign-in. Only paths on this site are allowed
+ * ("/my-books?x=1"), never another site ("//evil.example", "https://…",
+ * "/\\evil.example") or the sign-in routes themselves.
+ */
+export function safeReturnPath(value: unknown): string {
+  if (typeof value !== "string" || value.length > 512) return "/";
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
+  if (/[\u0000-\u001f\\]/.test(value)) return "/";
+  if (value.startsWith("/api/")) return "/";
+  return value;
+}
