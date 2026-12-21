@@ -77,9 +77,11 @@ async function startServer() {
     }
   }
 
-  server.listen(port, () => {
-    console.log(`Server listening on port ${port}`);
-  });
+  // HOST=127.0.0.1 keeps a local demo reachable from this computer only.
+  const host = process.env.HOST?.trim();
+  const onListening = () => console.log(`Server listening on port ${port}${host ? ` (${host})` : ""}`);
+  if (host) server.listen(port, host, onListening);
+  else server.listen(port, onListening);
 }
 
 startServer().catch(error => {
