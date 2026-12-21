@@ -1,17 +1,93 @@
 import { useAuth } from "@/_core/hooks/useAuth";
-import { startLogin } from "@/const";
-import { Button } from "@/components/ui/button";
+import BookshelfItem from "@/components/BookshelfItem";
 import ReviewLinkManager from "@/components/ReviewLinkManager";
+import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
-import { ArrowLeft, ArrowRight, BookOpen, Clock3, Gauge, LockKeyhole, Plus, UsersRound } from "lucide-react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 
 const flowFor: Record<string, string> = { "photo album": "album", "children's storybook": "storybook", newborn: "occasion", "new sibling": "occasion", "big bro/sis": "occasion", birthday: "occasion", bedtime: "occasion" };
+
+function PageHeader() {
+  return (
+    <header className="border-b border-[#E6D6C2]">
+      <div className="container flex h-18 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
+        <Link href="/" className="font-display text-lg font-semibold text-[#33251C]">Memorybook Studio</Link>
+        <nav aria-label="Library" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium text-[#6A5546]">
+          <Link href="/collaborations" className="hover:text-[#33251C]">Shared with me</Link>
+          <Link href="/ai-usage" className="hover:text-[#33251C]">AI credits</Link>
+          <Link href="/create/album" className="rounded-full bg-[#2E4254] px-4 py-2 font-semibold text-[#F4ECDF] hover:bg-[#3B536A]">New book</Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
 
 export default function MyBooks() {
   const { isAuthenticated } = useAuth();
   const [, setLocation] = useLocation();
-  const { data: books, isLoading } = trpc.books.list.useQuery(undefined, { enabled: isAuthenticated });
-  if (!isAuthenticated) return <div className="min-h-screen bg-[#FBF6ED] p-6"><div className="mx-auto mt-24 max-w-md rounded-[2rem] bg-white p-9 text-center soft-shadow"><LockKeyhole className="mx-auto h-8 w-8 text-[#A95860]" /><h1 className="mt-4 font-display text-3xl text-[#54382A]">Your library is private.</h1><Button onClick={() => startLogin()} className="mt-6 rounded-full bg-[#A95860]">Sign in</Button></div></div>;
-  return <div className="min-h-screen bg-[#FBF6ED]"><header className="border-b border-[#ECDDCB]"><div className="container flex h-20 items-center justify-between gap-3"><button className="flex items-center gap-2 text-sm font-semibold text-[#6F5444]" onClick={() => setLocation("/")}><ArrowLeft className="h-4 w-4" />Home</button><p className="hidden font-display text-xl text-[#54382A] sm:block">My memory books</p><div className="flex gap-2"><Button variant="outline" onClick={() => setLocation("/ai-usage")} className="rounded-full border-[#E2C7A9] bg-white/70 text-[#926148]"><Gauge className="mr-1 h-4 w-4" />AI use</Button><Button variant="outline" onClick={() => setLocation("/collaborations")} className="rounded-full border-[#C9DCC2] bg-white/70 text-[#5E7A5B]"><UsersRound className="mr-1 h-4 w-4" />Shared</Button><Button onClick={() => setLocation("/create/album")} className="rounded-full bg-[#A95860]"><Plus className="mr-1 h-4 w-4" />New book</Button></div></div></header><main className="container py-10"><div className="mb-8"><p className="text-xs font-bold uppercase tracking-[.18em] text-[#A95860]">Your private library</p><h1 className="mt-2 font-display text-4xl text-[#54382A]">In the making, with love.</h1></div>{isLoading ? <p className="text-[#806C5D]">Gathering your books…</p> : books?.length ? <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{books.map(book => <article key={book.id} className="rounded-[1.7rem] border border-[#E8D8C4] bg-white/75 p-5 soft-shadow"><div className={`aspect-[1.28] rounded-[1.25rem] p-5 ${book.coverColor === "navy" ? "bg-[#2D405A]" : book.coverColor === "forest" ? "bg-[#769170]" : book.coverColor === "burgundy" ? "bg-[#B26978]" : "bg-[#DDB38C]"}`}><div className="flex h-full flex-col justify-end text-white"><p className="font-display text-3xl leading-tight">{book.title}</p><p className="mt-2 text-xs uppercase tracking-widest opacity-75">{book.bookType}</p></div></div><div className="mt-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl capitalize text-[#563B2C]">{book.bookType}</h2><p className="mt-1 inline-flex items-center gap-1 text-xs text-[#806C5D]"><Clock3 className="h-3 w-3" />{book.status}</p></div><button onClick={() => setLocation(`/create/${flowFor[book.bookType] ?? "album"}`)} className="rounded-full bg-[#F6E6D9] p-2 text-[#A95860]"><ArrowRight className="h-4 w-4" /></button></div><div className="mt-4"><ReviewLinkManager bookId={book.id} /></div></div></article>)}</div> : <div className="rounded-[1.8rem] border border-dashed border-[#D2BCA3] bg-white/50 py-16 text-center"><BookOpen className="mx-auto h-8 w-8 text-[#B08165]" /><h2 className="mt-4 font-display text-3xl text-[#593E2F]">Your shelf is ready.</h2><p className="mt-2 text-[#806C5D]">Start with a photo album, a storybook or an occasion book.</p><Button onClick={() => setLocation("/create/album")} className="mt-6 rounded-full bg-[#A95860]">Create a book</Button></div>}</main></div>;
+  const { data: books, isLoading, isError, refetch } = trpc.books.list.useQuery(undefined, { enabled: isAuthenticated });
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#FBF6ED]">
+        <PageHeader />
+        <main className="container max-w-lg py-24 text-center">
+          <h1 className="font-display text-4xl font-semibold text-[#33251C]">Sign in to see your books</h1>
+          <p className="mt-4 leading-7 text-[#6A5546]">Your books and uploads are tied to your account, and only you and the people you invite can open them.</p>
+          <button onClick={() => startLogin()} className="mt-8 rounded-full bg-[#2E4254] px-6 py-3 font-semibold text-[#F4ECDF] hover:bg-[#3B536A]">Sign in with Google</button>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FBF6ED] text-[#3B2A20]">
+      <PageHeader />
+      <main className="container py-12">
+        <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-semibold tracking-[-.02em] text-[#33251C]">Your books</h1>
+
+        {isLoading ? (
+          <div className="mt-12 grid gap-x-10 gap-y-16 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading your books">
+            {[0, 1, 2].map(index => <div key={index} className="shelf h-[250px] animate-pulse rounded-md bg-[#F1E6D6]" />)}
+          </div>
+        ) : isError ? (
+          <div className="mt-10 max-w-lg">
+            <p className="leading-7 text-[#6A5546]">Your books didn't load. Check your connection and try again.</p>
+            <button onClick={() => refetch()} className="mt-4 rounded-full border border-[#C9B29A] px-5 py-2.5 font-semibold text-[#3B2A20] hover:bg-white">Try again</button>
+          </div>
+        ) : books?.length ? (
+          <div className="mt-12 grid gap-x-10 gap-y-16 sm:grid-cols-2 lg:grid-cols-3">
+            {books.map(book => (
+              <BookshelfItem key={book.id} book={book} onOpen={() => setLocation(`/create/${flowFor[book.bookType] ?? "album"}`)}>
+                <details className="group mt-4 border-t border-[#E6D6C2] pt-3">
+                  <summary className="cursor-pointer list-none text-sm font-semibold text-[#2E4254] marker:hidden hover:underline">
+                    <span className="group-open:hidden">Share for family review</span>
+                    <span className="hidden group-open:inline">Hide review links</span>
+                  </summary>
+                  <div className="mt-3">
+                    <ReviewLinkManager bookId={book.id} />
+                  </div>
+                </details>
+              </BookshelfItem>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-12 grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="shelf flex h-[230px] items-end justify-center gap-4 px-8 pb-1">
+              <div className="h-[190px] w-[130px] rounded-[2px_7px_7px_2px] border-2 border-dashed border-[#CDB89F]" aria-hidden="true" />
+            </div>
+            <div className="max-w-md pb-2">
+              <h2 className="font-display text-2xl font-semibold text-[#33251C]">This shelf is waiting for its first book</h2>
+              <p className="mt-3 leading-7 text-[#6A5546]">Start with photos you already have, a story your child told you, or a book for a big day.</p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link href="/create/album" className="rounded-full bg-[#2E4254] px-5 py-2.5 font-semibold text-[#F4ECDF] hover:bg-[#3B536A]">Make a photo album</Link>
+                <Link href="/create/storybook" className="rounded-full border border-[#C9B29A] px-5 py-2.5 font-semibold text-[#3B2A20] hover:bg-white">Make a storybook</Link>
+                <Link href="/create/occasion" className="rounded-full border border-[#C9B29A] px-5 py-2.5 font-semibold text-[#3B2A20] hover:bg-white">Make an occasion book</Link>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
 }
