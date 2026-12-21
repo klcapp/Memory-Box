@@ -130,9 +130,18 @@ export function parseProofSnapshot(pageSnapshots: string) {
   return z.array(z.object({ pageNumber: z.number().int().positive(), layout: z.string(), content: z.string() })).parse(JSON.parse(pageSnapshots));
 }
 
-function protectedFrame(title: string, dedication: string | null, page: number, pageCount: number) {
+const FRAME_COLOURS: Record<string, { cloth: string; ink: string }> = {
+  ivory: { cloth: "#E4D2B2", ink: "#4E3A28" },
+  navy: { cloth: "#2C415B", ink: "#F1E4C8" },
+  forest: { cloth: "#3F6150", ink: "#F0E5CA" },
+  burgundy: { cloth: "#6E3341", ink: "#F3E1CB" },
+  charcoal: { cloth: "#3D403F", ink: "#ECE2CF" },
+};
+
+function protectedFrame(title: string, dedication: string | null, page: number, pageCount: number, coverColor?: string | null) {
+  const { cloth, ink } = FRAME_COLOURS[coverColor ?? ""] ?? FRAME_COLOURS.forest;
   const safeTitle = (page === 1 ? title : dedication || "With love, always.").replace(/[&<>'"]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&apos;", '"': "&quot;" }[character] ?? character));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#fffaf1"/><rect x="50" y="35" width="700" height="530" rx="26" fill="#466853"/><rect x="76" y="61" width="648" height="478" rx="17" fill="none" stroke="#ffffff" stroke-opacity=".42"/><text x="400" y="150" text-anchor="middle" fill="#ffffff" fill-opacity=".78" font-family="Arial, sans-serif" font-size="16" letter-spacing="3">FAMILY REVIEW PREVIEW</text><text x="400" y="305" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="48">${safeTitle}</text><text x="400" y="360" text-anchor="middle" fill="#ffffff" fill-opacity=".78" font-family="Arial, sans-serif" font-size="16">Page ${page} of ${pageCount}</text><g transform="rotate(-24 400 300)"><text x="400" y="300" text-anchor="middle" fill="#ffffff" fill-opacity=".34" font-family="Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="7">MEMORYBOOK REVIEW</text></g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#fffaf1"/><rect x="50" y="35" width="700" height="530" rx="26" fill="${cloth}"/><rect x="76" y="61" width="648" height="478" rx="17" fill="none" stroke="${ink}" stroke-opacity=".42"/><text x="400" y="150" text-anchor="middle" fill="${ink}" fill-opacity=".78" font-family="Arial, sans-serif" font-size="17">Family review copy</text><text x="400" y="305" text-anchor="middle" fill="${ink}" font-family="Georgia, serif" font-size="48">${safeTitle}</text><text x="400" y="360" text-anchor="middle" fill="${ink}" fill-opacity=".78" font-family="Arial, sans-serif" font-size="16">Page ${page} of ${pageCount}</text><g transform="rotate(-24 400 300)"><text x="400" y="300" text-anchor="middle" fill="${ink}" fill-opacity=".34" font-family="Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="7">MEMORYBOOK REVIEW</text></g></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -238,7 +247,7 @@ export const collaborationRouter = router({
     if (!book) throw new TRPCError({ code: "NOT_FOUND" });
     const pageCount = (await getBookPages(book.id)).length + 2;
     const currentPage = Math.min(input.page, Math.max(1, pageCount));
-    return { title: book.title, page: currentPage, pageCount, expiresAt: link.expiresAt, frameDataUri: protectedFrame(book.title, book.dedication, currentPage, pageCount), protection: { rawAssetsIncluded: false, serverWatermark: true } };
+    return { title: book.title, page: currentPage, pageCount, expiresAt: link.expiresAt, frameDataUri: protectedFrame(book.title, book.dedication, currentPage, pageCount, book.coverColor), protection: { rawAssetsIncluded: false, serverWatermark: true } };
   }),
 
   listReviewComments: publicProcedure.input(z.object({ token: z.string().min(20).max(100), page: z.number().int().min(1).max(100) })).query(async ({ input }) => {

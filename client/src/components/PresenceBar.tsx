@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 type PresenceAvatarPerson = { userId: number; displayName: string; initials: string; pageId?: number | null };
 
 export function PresenceAvatar({ person, color, onJumpToPage }: { person: PresenceAvatarPerson; color: string; onJumpToPage?: (pageId: number) => void }) {
-  return <button title={person.pageId ? `Open ${person.displayName}'s active page` : person.displayName} onClick={() => person.pageId && onJumpToPage?.(person.pageId)} className={`grid h-8 w-8 place-items-center rounded-full border-2 border-[#F4F9F1] text-[10px] font-bold text-white transition hover:z-10 hover:scale-110 focus:z-10 focus:outline-none focus:ring-2 focus:ring-[#A95860] ${color}`}>{person.initials}</button>;
+  return <button title={person.pageId ? `Open ${person.displayName}'s active page` : person.displayName} onClick={() => person.pageId && onJumpToPage?.(person.pageId)} className={`grid h-8 w-8 place-items-center rounded-full border-2 border-[#F4F9F1] text-[10px] font-bold text-white transition hover:z-10 hover:scale-110 focus:z-10 focus:outline-none focus:ring-2 focus:ring-[#2E4254] ${color}`}>{person.initials}</button>;
 }
 
 export default function PresenceBar({ bookId, pageId, cursor, onPresence, onJumpToPage }: { bookId: number; pageId: number | null; cursor?: { x: number; y: number }; onPresence?: (people: Array<{ userId: number; displayName: string; cursorX: number | null; cursorY: number | null; pageId: number | null }>) => void; onJumpToPage?: (pageId: number) => void }) {
