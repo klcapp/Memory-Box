@@ -36,4 +36,14 @@ describe("private book asset protection", () => {
     expect(svg).not.toContain("/manus-storage/");
     expect(svg).not.toContain("/storage/");
   });
+
+  it("draws a valid preview for book types with an apostrophe", () => {
+    const dataUri = createProtectedFrame({ title: "Nana's kite", dedication: null, bookType: "children's storybook", coverColor: "forest", page: 1, pageCount: 2, assetCount: 0 });
+    const svg = decodeURIComponent(dataUri.split(",")[1] ?? "");
+
+    // Entities must stay lower case: "&APOS;" is not valid XML and breaks the image.
+    expect(svg).not.toMatch(/&[A-Z]+;/);
+    expect(svg).toContain("Children&apos;s storybook");
+    expect(svg).toContain("Nana&apos;s kite");
+  });
 });

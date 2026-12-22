@@ -14,8 +14,16 @@ export type ShelfBook = {
 const statusLabels: Record<string, string> = {
   draft: "Draft",
   "ready for order": "Ready to order",
-  submitted: "Sent to the print desk",
+  submitted: "With the print desk",
   "in production": "Being printed",
+};
+
+// What happens next, in the words a family would use. No dates: the print desk updates these by hand.
+const statusHints: Record<string, string> = {
+  draft: "Pick up where you left off any time.",
+  "ready for order": "Ready when you are. Send it from the preview.",
+  submitted: "They're checking it before printing. It can't be changed now.",
+  "in production": "Printing and binding. The print desk will be in touch about delivery.",
 };
 
 const typeLabels: Record<string, string> = {
@@ -41,7 +49,7 @@ export default function BookshelfItem({ book, onOpen, children }: { book: ShelfB
   const finish = finishFor(book.coverStyle);
   return (
     <article className="flex flex-col">
-      <button onClick={onOpen} aria-label={`Open ${book.title}`} className="shelf group flex h-[250px] items-end justify-center rounded-md pb-1 outline-none focus-visible:ring-2 focus-visible:ring-[#B4664A] focus-visible:ring-offset-4 focus-visible:ring-offset-[#FBF6ED]">
+      <button onClick={onOpen} aria-label={book.status === "draft" || book.status === "ready for order" ? `Keep working on ${book.title}` : `See ${book.title}`} className="shelf group flex h-[250px] items-end justify-center rounded-md pb-1 outline-none focus-visible:ring-2 focus-visible:ring-[#B4664A] focus-visible:ring-offset-4 focus-visible:ring-offset-[#FBF6ED]">
         <Book3D title={book.title} cloth={clothFor(book.coverColor)} finish={finish} width={140} thickness={finish === "leather" ? 26 : 22} responsive />
       </button>
       <div className="mt-8">
@@ -54,6 +62,7 @@ export default function BookshelfItem({ book, onOpen, children }: { book: ShelfB
           <span className={`h-2 w-2 rounded-full ${book.status === "draft" ? "bg-[#C99B42]" : "bg-[#5E8A62]"}`} aria-hidden="true" />
           {bookStatusLabel(book.status)}
         </p>
+        {statusHints[book.status] ? <p className="mt-1 text-sm leading-6 text-[#6A5546]">{statusHints[book.status]}</p> : null}
         {children}
       </div>
     </article>

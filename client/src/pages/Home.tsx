@@ -22,7 +22,7 @@ const steps = [
   { title: "Bring in photos, drawings or your story", text: "Upload pictures or type out the story your child told you. Files are encrypted as they're stored." },
   { title: "Lay out the pages", text: "Collage, comic or free layouts. Drag pages into order, and undo any change." },
   { title: "Ask the family", text: "Send a review link. Grandparents comment on a specific page; you reply and mark it done. Links expire when you choose." },
-  { title: "Approve the proof and print", text: "Check a watermarked proof, approve it, and follow the book from production to your door." },
+  { title: "Check it and send it to print", text: "Turn every page of a watermarked preview, fix anything the checklist flags, then send it to our print desk. They check it again before printing, and your shelf shows where it is." },
 ];
 
 const finishes: Array<{ finish: BookFinish; cloth: BookCloth; name: string; text: string }> = [
@@ -179,6 +179,8 @@ export default function Home() {
               <li><p className="font-semibold text-white">Encrypted uploads</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">Photos and drawings are encrypted before they're stored.</p></li>
               <li><p className="font-semibold text-white">Watermarked previews</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">Previews and proofs are drawn on our server with a watermark. Your original files never reach the browser.</p></li>
               <li><p className="font-semibold text-white">Review links you control</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">Family links stop working when they expire or when you switch them off.</p></li>
+              <li><p className="font-semibold text-white">No ads, no trackers</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">There are no advertising or analytics scripts on this site, and nothing you make is public.</p></li>
+              <li><p className="font-semibold text-white">Photos never go to AI</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">Liv, the writing helper, only sees the words you ask it about. Your photos and your child's drawings are never sent to it.</p></li>
               <li><p className="font-semibold text-white">A note on screenshots</p><p className="mt-1.5 leading-7 text-[#C9BEAE]">No website can stop a screenshot, so share review links only with people you trust.</p></li>
             </ul>
           </div>

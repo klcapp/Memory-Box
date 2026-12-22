@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { bookAssets, bookPages, books, notifications, orders, pageRevisionHistory, storyAlternatives } from "../../drizzle/schema";
-import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES } from "../bookTypes";
+import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES, PRINT_DESK_LOCKED_MESSAGE, isWithPrintDesk } from "../bookTypes";
 import { canEditBook, getBookAccess, getBookForOwner, getBookPageCount, getBookPages, getBooksForOwner, getPrivateAssetSummaries, getStoryAlternativesForOwner } from "../books";
 import { getDb } from "../db";
 import { encryptPrivateAsset } from "../assetCrypto";
@@ -51,8 +51,8 @@ export function createProtectedFrame(input: { title: string; dedication: string 
   const background: Record<string, string> = { ivory: "#ead9bd", navy: "#2d405a", forest: "#466853", burgundy: "#743d47", charcoal: "#424443" };
   const fill = background[input.coverColor ?? "ivory"] ?? background.ivory;
   const title = escapeSvgText(input.page === 1 ? input.title : input.dedication || "With love, always.");
-  const kind = escapeSvgText(input.bookType);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#fffaf1"/><rect x="50" y="35" width="700" height="530" rx="26" fill="${fill}"/><rect x="76" y="61" width="648" height="478" rx="17" fill="none" stroke="#ffffff" stroke-opacity=".42"/><text x="400" y="140" text-anchor="middle" fill="#ffffff" fill-opacity=".76" font-family="Arial, sans-serif" font-size="17" letter-spacing="3">${kind.toUpperCase()}</text><text x="400" y="310" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="48">${title}</text><text x="400" y="364" text-anchor="middle" fill="#ffffff" fill-opacity=".76" font-family="Arial, sans-serif" font-size="16">Page ${input.page} of ${Math.max(2, input.pageCount + 2)} · ${input.assetCount} private asset${input.assetCount === 1 ? "" : "s"}</text><g transform="rotate(-24 400 300)"><text x="400" y="300" text-anchor="middle" fill="#ffffff" fill-opacity=".4" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="7">MEMORYBOOK PREVIEW</text></g></svg>`;
+  const kind = escapeSvgText(input.bookType.charAt(0).toUpperCase() + input.bookType.slice(1));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#fffaf1"/><rect x="50" y="35" width="700" height="530" rx="26" fill="${fill}"/><rect x="76" y="61" width="648" height="478" rx="17" fill="none" stroke="#ffffff" stroke-opacity=".42"/><text x="400" y="140" text-anchor="middle" fill="#ffffff" fill-opacity=".76" font-family="Arial, sans-serif" font-size="17" letter-spacing="3">${kind}</text><text x="400" y="310" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="48">${title}</text><text x="400" y="364" text-anchor="middle" fill="#ffffff" fill-opacity=".76" font-family="Arial, sans-serif" font-size="16">Page ${input.page} of ${Math.max(2, input.pageCount + 2)}</text><g transform="rotate(-24 400 300)"><text x="400" y="300" text-anchor="middle" fill="#ffffff" fill-opacity=".4" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="7">MEMORYBOOK PREVIEW</text></g></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -186,6 +186,7 @@ export const bookRouter = router({
     const { bookId, ...values } = input;
     const book = await getBookForOwner(bookId, ctx.user.id);
     if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "This memory book was not found." });
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
     await db.update(books).set(values).where(and(eq(books.id, bookId), eq(books.ownerId, ctx.user.id)));
     return { success: true };
   }),
@@ -197,6 +198,7 @@ export const bookRouter = router({
     if (!access) throw new TRPCError({ code: "NOT_FOUND" });
     if (!canEditBook(access.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Viewer collaborators cannot edit pages." });
     const book = access.book;
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
     const pageCount = await getBookPageCount(input.bookId);
     if (pageCount >= MAX_PAGES_PER_BOOK) throw new TRPCError({ code: "BAD_REQUEST", message: `A book can have up to ${MAX_PAGES_PER_BOOK} pages.` });
     const [result] = await db.insert(bookPages).values({ bookId: input.bookId, pageNumber: pageCount + 1, layout: input.layout, content: input.content });
@@ -212,6 +214,7 @@ export const bookRouter = router({
     if (!access) throw new TRPCError({ code: "NOT_FOUND" });
     if (!canEditBook(access.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Viewer collaborators cannot edit pages." });
     const book = access.book;
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
     const rows = await db.select({ id: bookPages.id }).from(bookPages).where(and(eq(bookPages.id, input.pageId), eq(bookPages.bookId, book.id))).limit(1);
     if (!rows[0]) throw new TRPCError({ code: "NOT_FOUND", message: "This page was not found." });
     await db.transaction(async tx => {
@@ -226,7 +229,11 @@ export const bookRouter = router({
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
     const book = await getBookForOwner(input.bookId, ctx.user.id);
     if (!book) throw new TRPCError({ code: "NOT_FOUND" });
-    if (book.status === "submitted") return { success: true, alreadySubmitted: true };
+    if (isWithPrintDesk(book.status)) return { success: true, alreadySubmitted: true };
+    // Occasion books are written for you; albums and storybooks need at least one saved page.
+    if ((book.bookType === "photo album" || book.bookType === "children's storybook") && (await getBookPageCount(book.id)) === 0) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Save at least one page before sending this book to the print desk." });
+    }
     await db.transaction(async tx => {
       await tx.update(books).set({ status: "submitted" }).where(eq(books.id, book.id));
       const [result] = await tx.insert(orders).values({ bookId: book.id, ownerId: ctx.user.id, customerName: ctx.user.name ?? "Memorybook customer", customerEmail: ctx.user.email ?? null, status: "submitted" });
@@ -248,6 +255,7 @@ export const assetRouter = router({
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
     const book = await getBookForOwner(input.bookId, ctx.user.id);
     if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "Only the book owner can upload assets." });
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
     const [header, base64] = input.dataUrl.split(",", 2);
     if (header !== `data:${input.mimeType};base64`) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload JPEG, PNG or WebP images only." });
     if (!base64) throw new TRPCError({ code: "BAD_REQUEST", message: "The image could not be read." });

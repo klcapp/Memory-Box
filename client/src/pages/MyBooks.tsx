@@ -59,7 +59,7 @@ export default function MyBooks() {
         ) : books?.length ? (
           <div className="mt-12 grid gap-x-10 gap-y-16 sm:grid-cols-2 lg:grid-cols-3">
             {books.map(book => (
-              <BookshelfItem key={book.id} book={book} onOpen={() => setLocation(`/create/${flowFor[book.bookType] ?? "album"}`)}>
+              <BookshelfItem key={book.id} book={book} onOpen={() => setLocation(`/create/${flowFor[book.bookType] ?? "album"}?book=${book.id}`)}>
                 <details className="group mt-4 border-t border-[#E6D6C2] pt-3">
                   <summary className="cursor-pointer list-none text-sm font-semibold text-[#2E4254] marker:hidden hover:underline">
                     <span className="group-open:hidden">Share for family review</span>

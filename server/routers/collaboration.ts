@@ -6,6 +6,7 @@ import { bookCollaborators, bookPages, books, collaborationNotifications, collab
 import { canEditBook, getBookAccess, getBookForOwner, getBookPages } from "../books";
 import { getDb } from "../db";
 import { adminProcedure, publicProcedure, protectedProcedure, rateLimit, router } from "../_core/trpc";
+import { PRINT_DESK_LOCKED_MESSAGE, isWithPrintDesk } from "../bookTypes";
 
 /** Family review links are public, so comments per link are capped. */
 export const MAX_COMMENTS_PER_REVIEW_LINK = 200;
@@ -177,6 +178,7 @@ export const collaborationRouter = router({
     if (!access) throw new TRPCError({ code: "NOT_FOUND" });
     if (!canEditBook(access.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Viewer collaborators cannot reorder pages." });
     const book = access.book;
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
     const db = await getDb();
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
     const pages = await getBookPages(book.id);
