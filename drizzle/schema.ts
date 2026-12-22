@@ -255,6 +255,9 @@ export const bookAssets = mysqlTable("bookAssets", {
   fileName: varchar("fileName", { length: 160 }).notNull(),
   mimeType: varchar("mimeType", { length: 100 }).notNull(),
   assetKind: mysqlEnum("assetKind", ASSET_KINDS).notNull(),
+  /** Pixel size read from the image header at upload; null for older uploads. */
+  width: int("width"),
+  height: int("height"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 

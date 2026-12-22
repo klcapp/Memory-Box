@@ -134,6 +134,13 @@
       "when": 1797826174186,
       "tag": "0018_tan_redwing",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1797960797950,
+      "tag": "0019_asset_pixel_size",
+      "breakpoints": true
     }
   ]
 }
