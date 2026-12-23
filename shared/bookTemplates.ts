@@ -160,12 +160,18 @@ export function personalise(text: string, child: Child): string {
 const isWide = (upload: Upload) => Boolean(upload.width && upload.height && upload.width / upload.height >= 1.2);
 const slotKindFor = (upload: Upload): Slot["kind"] => upload.assetKind === "illustration" ? "drawing" : "photo";
 
+/** What an empty picture space says. Occasion books are illustrated for the child, so nothing is missing there. */
+export function emptyLabel(template: BookTemplate, slot: Slot, child: Child) {
+  if (template.flow === "occasion") return personalise("Drawn for {name} by our illustrator", child);
+  return slot.kind === "drawing" ? "Add a drawing" : "Add a photo";
+}
+
 /** Builds the book's pages: words personalised, uploads placed into slots in order. Nothing is dropped. */
 export function fillTemplate(template: BookTemplate, child: Child, uploads: Upload[]): MadePage[] {
   const pages: MadePage[] = template.pages.map(templatePage => ({
     layout: templatePage.layout,
     text: personalise(templatePage.text, child),
-    slots: templatePage.slots.map(slot => ({ ...slot, assetId: null, label: slot.kind === "drawing" ? "Add a drawing" : "Add a photo" })),
+    slots: templatePage.slots.map(slot => ({ ...slot, assetId: null, label: emptyLabel(template, slot, child) })),
   }));
   const freeSlots = pages.flatMap(made => made.slots);
   const leftovers: Upload[] = [];

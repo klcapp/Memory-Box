@@ -76,4 +76,9 @@ describe("fillTemplate", () => {
     expect(pages[1].slots[0]).toMatchObject({ assetId: 1, kind: "photo" });
     expect(fillTemplate(story, { name: "Leo" }, [])[0].slots[0].label).toBe("Add a drawing");
   });
+
+  it("labels an occasion book's picture spaces as drawn for the child, not as missing photos", () => {
+    const pages = fillTemplate(getTemplate("occasion-birthday")!, { name: "Ama" }, []);
+    expect(pages[0].slots[0]).toMatchObject({ assetId: null, label: "Drawn for Ama by our illustrator" });
+  });
 });

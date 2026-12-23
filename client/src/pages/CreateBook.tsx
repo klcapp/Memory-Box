@@ -43,7 +43,7 @@ function CoverMock({ title, coverStyle, coverColor, characterName, protectedPrev
 }
 
 export default function CreateBook() {
-  const [, params] = useRoute("/create/:flow");
+  const [, params] = useRoute("/edit/:flow");
   const flow = (["album", "storybook", "occasion"].includes(params?.flow ?? "") ? params?.flow : "album") as Flow;
   const { isAuthenticated } = useAuth();
   const [, setLocation] = useLocation();

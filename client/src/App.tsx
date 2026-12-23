@@ -8,6 +8,7 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { LivContextProvider } from "./contexts/LivContext";
 import Admin from "./pages/Admin";
 import CreateBook from "./pages/CreateBook";
+import MakeBook from "./pages/MakeBook";
 import Home from "./pages/Home";
 import MyBooks from "./pages/MyBooks";
 import Collaborations from "./pages/Collaborations";
@@ -28,7 +29,8 @@ function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Home} />
-      <Route path={"/create/:flow"} component={CreateBook} />
+      <Route path={"/create/:flow"} component={MakeBook} />
+      <Route path={"/edit/:flow"} component={CreateBook} />
       <Route path={"/my-books"} component={MyBooks} />
       <Route path={"/ai-usage"} component={AiUsageDashboard} />
       <Route path={"/collaborations"} component={Collaborations} />
