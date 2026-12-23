@@ -6,6 +6,7 @@ import { ASSET_KINDS, BOOK_TYPES, ORDER_STATUSES, PRINT_DESK_LOCKED_MESSAGE, isW
 import { canEditBook, getBookAccess, getBookForOwner, getBookPageCount, getBookPages, getBooksForOwner, getPrivateAssetSummaries, getStoryAlternativesForOwner } from "../books";
 import { getDb } from "../db";
 import { encryptPrivateAsset } from "../assetCrypto";
+import { readImageDimensions } from "../imageDimensions";
 import { storagePut } from "../storage";
 import { invokeLLM } from "../_core/llm";
 import { protectedProcedure, router, rateLimit } from "../_core/trpc";
@@ -37,8 +38,9 @@ export function matchesImageSignature(bytes: Buffer, mimeType: string) {
   return false;
 }
 
-function hidePrivateAssetDetails(asset: { id: number; fileName: string; assetKind: string; createdAt: Date }) {
-  return { id: asset.id, fileName: asset.fileName, assetKind: asset.assetKind, createdAt: asset.createdAt };
+function hidePrivateAssetDetails(asset: { id: number; fileName: string; assetKind: string; width: number | null; height: number | null; createdAt: Date }) {
+  // Pixel size only, for print-resolution warnings; never storage keys or URLs.
+  return { id: asset.id, fileName: asset.fileName, assetKind: asset.assetKind, width: asset.width, height: asset.height, createdAt: asset.createdAt };
 }
 
 export { encryptPrivateAsset } from "../assetCrypto";
@@ -266,8 +268,10 @@ export const assetRouter = router({
     if (assetCount >= MAX_ASSETS_PER_BOOK) throw new TRPCError({ code: "BAD_REQUEST", message: `A book can hold up to ${MAX_ASSETS_PER_BOOK} images.` });
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "-");
     const fileKey = `private-books/${ctx.user.id}/${book.id}/${Date.now()}-${safeName}`;
+    // Read the pixel size from the plain bytes now: once encrypted, the header is unreadable.
+    const dimensions = readImageDimensions(bytes, input.mimeType);
     const saved = await storagePut(fileKey, encryptPrivateAsset(bytes), "application/octet-stream");
-    await db.insert(bookAssets).values({ bookId: book.id, ownerId: ctx.user.id, storageKey: saved.key, fileName: input.fileName, mimeType: input.mimeType, assetKind: input.assetKind });
-    return { success: true, fileName: input.fileName };
+    const [result] = await db.insert(bookAssets).values({ bookId: book.id, ownerId: ctx.user.id, storageKey: saved.key, fileName: input.fileName, mimeType: input.mimeType, assetKind: input.assetKind, width: dimensions?.width ?? null, height: dimensions?.height ?? null });
+    return { success: true, fileName: input.fileName, assetId: Number(result.insertId), width: dimensions?.width ?? null, height: dimensions?.height ?? null };
   }),
 });

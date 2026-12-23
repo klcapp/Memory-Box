@@ -58,7 +58,7 @@ export async function getPrivateAssetSummaries(bookId: number, ownerId: number) 
   const db = await getDb();
   if (!db) return [];
   return db
-    .select({ id: bookAssets.id, fileName: bookAssets.fileName, assetKind: bookAssets.assetKind, createdAt: bookAssets.createdAt })
+    .select({ id: bookAssets.id, fileName: bookAssets.fileName, assetKind: bookAssets.assetKind, width: bookAssets.width, height: bookAssets.height, createdAt: bookAssets.createdAt })
     .from(bookAssets)
     .where(and(eq(bookAssets.bookId, bookId), eq(bookAssets.ownerId, ownerId)));
 }
