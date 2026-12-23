@@ -93,7 +93,7 @@ export default function Home() {
                   <div className="mx-auto w-[150px]"><StoryCharacter look={book.look} skin={book.skin} size={150} /></div>
                   <h3 className={`mt-4 font-story text-2xl font-semibold ${book.ink}`}>{book.name}</h3>
                   <p className={`mt-2 flex-1 leading-7 ${book.ink}`}>{book.promise}</p>
-                  <span className="mt-5 inline-flex w-fit rounded-full bg-[#1F2A5C] px-5 py-2.5 font-semibold text-white group-hover:bg-[#2C3B7A]">{name.trim() ? `Make ${name.trim()}'s ${book.name.toLowerCase()}` : `Make a ${book.name.toLowerCase()}`}</span>
+                  <span className="mt-5 inline-flex w-fit rounded-full bg-[#1F2A5C] px-5 py-2.5 font-semibold text-white group-hover:bg-[#2C3B7A]">{name.trim() ? `Make ${name.trim()}'s ${book.name.toLowerCase()}` : `Make ${/^[aeiou]/i.test(book.name) ? "an" : "a"} ${book.name.toLowerCase()}`}</span>
                 </Link>
               </li>
             ))}
