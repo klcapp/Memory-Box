@@ -51,7 +51,7 @@ function PageFace({ page, assets, printSize, occasion }: { page: ReaderPage; ass
   return <div className="flex h-full flex-col gap-4"><div className={`grid min-h-0 flex-1 items-center gap-3 ${images.length >= 3 ? "grid-cols-3" : images.length === 2 ? "grid-cols-2" : "grid-cols-1 justify-items-center [&>figure]:max-w-[60%]"}`}>{pictures}</div>{text}</div>;
 }
 
-export default function BookReader({ pages, assets, printSize, occasion, aiAvailable, onSaveWords, onRewrite, busyPageId, startAt = 0 }: { pages: ReaderPage[]; assets: AssetSize[]; printSize: PrintSize; occasion: boolean; aiAvailable: boolean; onSaveWords: (page: ReaderPage, text: string) => Promise<void>; onRewrite: (page: ReaderPage) => Promise<void>; busyPageId: number | null; startAt?: number }) {
+export default function BookReader({ pages, assets, printSize, occasion, aiAvailable, onSaveWords, onRewrite, busyPageId, startAt = 0 }: { pages: ReaderPage[]; assets: AssetSize[]; printSize: PrintSize; occasion: boolean; aiAvailable: boolean; onSaveWords: (page: ReaderPage, text: string) => Promise<boolean>; onRewrite: (page: ReaderPage) => Promise<void>; busyPageId: number | null; startAt?: number }) {
   const [index, setIndex] = useState(startAt);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -75,7 +75,7 @@ export default function BookReader({ pages, assets, printSize, occasion, aiAvail
     {editing ? <div className="mt-4 rounded-2xl border-2 border-[#1F2A5C]/15 bg-white p-4">
       <label htmlFor="page-words" className="text-sm font-semibold text-[#1F2A5C]">Words on page {page.pageNumber}</label>
       <textarea id="page-words" value={draft} maxLength={600} onChange={event => setDraft(event.target.value)} className="mt-2 min-h-28 w-full rounded-xl border-2 border-[#1F2A5C]/20 p-3 font-story text-lg text-[#1F2A5C] outline-none focus:border-[#1F2A5C]" />
-      <div className="mt-3 flex gap-3"><button type="button" disabled={busy || !draft.trim()} onClick={async () => { await onSaveWords(page, draft.trim()); setEditing(false); }} className="rounded-full bg-[#1F2A5C] px-5 py-2 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save the words"}</button><button type="button" onClick={() => setEditing(false)} className="rounded-full px-4 py-2 font-semibold text-[#1F2A5C] hover:bg-[#1F2A5C]/5">Cancel</button></div>
+      <div className="mt-3 flex gap-3"><button type="button" disabled={busy || !draft.trim()} onClick={async () => { if (await onSaveWords(page, draft.trim())) setEditing(false); }} className="rounded-full bg-[#1F2A5C] px-5 py-2 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save the words"}</button><button type="button" onClick={() => setEditing(false)} className="rounded-full px-4 py-2 font-semibold text-[#1F2A5C] hover:bg-[#1F2A5C]/5">Cancel</button></div>
     </div> : <div className="mt-4 flex flex-wrap items-center gap-3">
       <button type="button" onClick={() => { setDraft(pageWords(page)); setEditing(true); }} className="inline-flex items-center gap-2 rounded-full border-2 border-[#1F2A5C] px-4 py-2 font-semibold text-[#1F2A5C] hover:bg-[#1F2A5C] hover:text-white"><PencilLine className="h-4 w-4" />Change the words</button>
       {aiAvailable ? <button type="button" disabled={busy} onClick={() => onRewrite(page)} className="inline-flex items-center gap-2 rounded-full bg-[#FFC83D] px-4 py-2 font-semibold text-[#1F2A5C] hover:bg-[#FFD566] disabled:opacity-60"><Sparkles className="h-4 w-4" />{busy ? "Writing…" : "Write this page again"}</button> : null}

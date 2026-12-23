@@ -8,7 +8,7 @@ import { getDb } from "../db";
 import { encryptPrivateAsset } from "../assetCrypto";
 import { readImageDimensions } from "../imageDimensions";
 import { aiWritingAvailable, rewriteWithAi } from "../bookWriter";
-import { fillTemplate, getTemplate, personalise, type BookFlow, type Child, type MadePage } from "../../shared/bookTemplates";
+import { fillTemplate, getTemplate, personalise, type BookFlow, type Child, type MadePage, isAutoTitle } from "../../shared/bookTemplates";
 import { storagePut } from "../storage";
 import { invokeLLM } from "../_core/llm";
 import { protectedProcedure, router, rateLimit } from "../_core/trpc";
@@ -78,7 +78,6 @@ export function hydrateStoryAlternative(alternative: { id: number; theme: string
   return { id: alternative.id, theme: alternative.theme, title: alternative.title, story: alternative.story, pageMoments: parseSavedStoryMoments(alternative.pageMoments), createdAt: alternative.createdAt };
 }
 
-const SAMPLE_TITLES = ["The year we loved", "A story for you", "A book made just for you", ""];
 
 export function flowForBookType(bookType: string): BookFlow {
   return bookType === "photo album" ? "album" : bookType === "children's storybook" ? "storybook" : "occasion";
@@ -129,7 +128,7 @@ export const bookRouter = router({
     await db.transaction(async tx => {
       await tx.update(books).set({
         templateId: template.id, characterName: child.name, characterAge: child.age ?? null, characterLook: child.look as never ?? null, audience: child.audience ?? "both",
-        ...(SAMPLE_TITLES.includes(book.title.trim()) ? { title: personalise(template.coverTitle, child).slice(0, 90) } : {}),
+        ...(isAutoTitle(book.title) ? { title: personalise(template.coverTitle, child).slice(0, 90) } : {}),
       }).where(and(eq(books.id, book.id), eq(books.ownerId, ctx.user.id)));
       for (let index = 0; index < made.length; index += 1) {
         const page = made[index];

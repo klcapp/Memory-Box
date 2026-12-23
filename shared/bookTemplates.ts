@@ -194,3 +194,20 @@ export function fillTemplate(template: BookTemplate, child: Child, uploads: Uplo
   }
   return pages;
 }
+
+/** Titles the app may replace when a book is made: the sample titles, and any template's cover title for any child. A title the parent wrote is kept. */
+export const SAMPLE_TITLES = ["The year we loved", "A story for you", "A book made just for you", ""];
+const coverTitlePatterns = BOOK_TEMPLATES.map(template => new RegExp(`^${template.coverTitle
+  .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  .replace(/\\\{name\\\}/g, "\\p{Lu}[\\p{L}'’-]*(?: \\p{Lu}[\\p{L}'’-]*)?")
+  .replace(/\\\{age\\\}/g, "(?:\\d{1,3}|little)")
+  .replace(/\\\{(they|them|their|They|Their)\\\}/g, "[A-Za-z]{2,5}")}$`, "u"));
+export function isAutoTitle(title: string) {
+  const trimmed = title.trim();
+  return SAMPLE_TITLES.includes(trimmed) || coverTitlePatterns.some(pattern => pattern.test(trimmed));
+}
+
+/** Completion tokens for rewriting a whole book: room for reasoning plus every page, capped. */
+export function writingBudget(pages: number) {
+  return Math.min(8000, 1600 + 320 * Math.max(1, pages));
+}

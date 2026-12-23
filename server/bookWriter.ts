@@ -1,7 +1,7 @@
 import { ENV } from "./_core/env";
 import { invokeLLM } from "./_core/llm";
 import { runMeteredAi } from "./routers/liv";
-import type { BookTemplate, Child } from "../shared/bookTemplates";
+import { writingBudget, type BookTemplate, type Child } from "../shared/bookTemplates";
 
 /** AI writing help needs a key; without one, books use their template's own words. */
 export function aiWritingAvailable() {
@@ -31,10 +31,11 @@ export function parseRewrite(content: string, expected: number): string[] | null
 export async function rewriteWithAi(ownerId: number, template: BookTemplate, child: Child, texts: string[], notes: string): Promise<{ texts: string[]; aiWritten: boolean }> {
   if (!aiWritingAvailable() || texts.length === 0) return { texts, aiWritten: false };
   try {
-    const rewritten = await runMeteredAi(ownerId, "final polish", { model: "gpt-5-mini", maxCompletionTokens: 1400, requestUnits: 1 }, async () => {
+    const budget = writingBudget(texts.length);
+    const rewritten = await runMeteredAi(ownerId, "final polish", { model: "gpt-5-mini", maxCompletionTokens: budget, requestUnits: 1 }, async () => {
       const response = await invokeLLM({
         model: "gpt-5-mini",
-        maxTokens: 1400,
+        maxTokens: budget,
         messages: [
           { role: "system", content: "You write warm, original, age-appropriate words for personalised children's books. Keep each page short enough to read aloud (one to three sentences). Never invent medical, religious or sensitive facts, never describe what is in photos, and never mention AI. Return only the requested JSON." },
           { role: "user", content: [

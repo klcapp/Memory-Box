@@ -155,12 +155,13 @@ export default function MakeBook() {
   };
 
   const saveWords = async (page: ReaderPage, text: string) => {
-    if (!bookId) return;
+    if (!bookId) return false;
     setBusyPageId(page.id);
     try {
       await updatePage.mutateAsync({ bookId, pageId: page.id, layout: page.layout as "full image" | "two-up" | "story spread" | "collage" | "dedication", content: withPageWords(page, text) });
       await utils.collaboration.listPages.invalidate({ bookId });
-    } catch (error) { toast.error("The words weren't saved", { description: friendly(error, "Try again in a moment.") }); }
+      return true;
+    } catch (error) { toast.error("The words weren't saved", { description: friendly(error, "Your words are still in the box. Try again in a moment.") }); return false; }
     finally { setBusyPageId(null); }
   };
   const rewrite = async (page: ReaderPage) => {
