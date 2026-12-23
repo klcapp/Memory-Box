@@ -43,6 +43,10 @@ export const books = mysqlTable("books", {
   coverLayout: mysqlEnum("coverLayout", ["classic", "photo window", "type-led"]).default("classic").notNull(),
   characterName: varchar("characterName", { length: 60 }),
   characterLook: mysqlEnum("characterLook", ["freckles", "curls", "braids", "glasses", "adventurer"]),
+  /** Age of the main character, for the words of a ready-made book. */
+  characterAge: int("characterAge"),
+  /** The ready-made template the book was made from, if any (shared/bookTemplates.ts). */
+  templateId: varchar("templateId", { length: 60 }),
   status: mysqlEnum("status", ORDER_STATUSES).default("draft").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
