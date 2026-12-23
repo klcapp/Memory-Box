@@ -141,6 +141,13 @@
       "when": 1797960797950,
       "tag": "0019_asset_pixel_size",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1798046422404,
+      "tag": "0020_book_template",
+      "breakpoints": true
     }
   ]
 }

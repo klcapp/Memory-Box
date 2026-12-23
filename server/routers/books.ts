@@ -7,6 +7,8 @@ import { canEditBook, getBookAccess, getBookForOwner, getBookPageCount, getBookP
 import { getDb } from "../db";
 import { encryptPrivateAsset } from "../assetCrypto";
 import { readImageDimensions } from "../imageDimensions";
+import { aiWritingAvailable, rewriteWithAi } from "../bookWriter";
+import { fillTemplate, getTemplate, personalise, type BookFlow, type Child, type MadePage } from "../../shared/bookTemplates";
 import { storagePut } from "../storage";
 import { invokeLLM } from "../_core/llm";
 import { protectedProcedure, router, rateLimit } from "../_core/trpc";
@@ -76,7 +78,103 @@ export function hydrateStoryAlternative(alternative: { id: number; theme: string
   return { id: alternative.id, theme: alternative.theme, title: alternative.title, story: alternative.story, pageMoments: parseSavedStoryMoments(alternative.pageMoments), createdAt: alternative.createdAt };
 }
 
+const SAMPLE_TITLES = ["The year we loved", "A story for you", "A book made just for you", ""];
+
+export function flowForBookType(bookType: string): BookFlow {
+  return bookType === "photo album" ? "album" : bookType === "children's storybook" ? "storybook" : "occasion";
+}
+
+type PageBlock = { id: string; kind: "image" | "text"; label: string; content: string; assetId?: number };
+
+/** Stores a made page in the same JSON shape the page editor reads. */
+export function madePageContent(made: MadePage, index: number, templateId: string) {
+  const blocks: PageBlock[] = [
+    ...made.slots.map((slot, slotIndex) => ({ id: `made-${index}-${slotIndex}`, kind: "image" as const, label: slot.label, content: "", ...(slot.assetId ? { assetId: slot.assetId } : {}) })),
+    { id: `made-${index}-text`, kind: "text", label: "Words", content: made.text },
+  ];
+  return JSON.stringify({ blocks, placement: made.layout, made: { templateId, slots: made.slots.map(({ kind, shape }) => ({ kind, shape })) } });
+}
+
+const makeInput = z.object({
+  bookId: z.number().int().positive(),
+  templateId: z.string().trim().min(1).max(60),
+  characterName: z.string().trim().min(1).max(60),
+  characterAge: z.number().int().min(0).max(120).nullish(),
+  characterLook: z.enum(["freckles", "curls", "braids", "glasses", "adventurer"]).nullish(),
+  audience: z.enum(["boy", "girl", "both"]).optional(),
+  notes: z.string().trim().max(600).optional(),
+  replace: z.boolean().optional(),
+});
+
 export const bookRouter = router({
+  writingStatus: protectedProcedure.query(() => ({ aiAvailable: aiWritingAvailable() })),
+
+  makeFromTemplate: protectedProcedure.use(aiBurstLimit()).input(makeInput).mutation(async ({ ctx, input }) => {
+    const book = await getBookForOwner(input.bookId, ctx.user.id);
+    if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "This memory book was not found." });
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
+    const template = getTemplate(input.templateId);
+    if (!template || template.flow !== flowForBookType(book.bookType)) throw new TRPCError({ code: "BAD_REQUEST", message: "That template doesn't fit this kind of book." });
+    const existing = await getBookPages(book.id);
+    if (existing.length && !input.replace) throw new TRPCError({ code: "CONFLICT", message: "This book already has pages. Start again to replace them." });
+    const db = await getDb();
+    if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database connection is unavailable." });
+    const child: Child = { name: input.characterName, age: input.characterAge ?? null, look: input.characterLook ?? null, audience: input.audience ?? book.audience };
+    // Occasion books are illustrated for the child; a reference photo for the artist isn't printed.
+    const uploads = template.flow === "occasion" ? [] : await getPrivateAssetSummaries(book.id, ctx.user.id);
+    const made = fillTemplate(template, child, uploads);
+    const written = await rewriteWithAi(ctx.user.id, template, child, made.map(page => page.text), input.notes ?? "");
+    made.forEach((page, index) => { page.text = written.texts[index] ?? page.text; });
+    const actorName = ctx.user.name ?? "Book owner";
+    await db.transaction(async tx => {
+      await tx.update(books).set({
+        templateId: template.id, characterName: child.name, characterAge: child.age ?? null, characterLook: child.look as never ?? null, audience: child.audience ?? "both",
+        ...(SAMPLE_TITLES.includes(book.title.trim()) ? { title: personalise(template.coverTitle, child).slice(0, 90) } : {}),
+      }).where(and(eq(books.id, book.id), eq(books.ownerId, ctx.user.id)));
+      for (let index = 0; index < made.length; index += 1) {
+        const page = made[index];
+        const content = madePageContent(page, index, template.id);
+        const previous = existing[index];
+        if (previous) {
+          await tx.update(bookPages).set({ layout: page.layout, content }).where(eq(bookPages.id, previous.id));
+          await tx.insert(pageRevisionHistory).values({ bookId: book.id, pageId: previous.id, actorUserId: ctx.user.id, actorName, action: "updated", layout: page.layout, contentSnapshot: content });
+        } else {
+          const [result] = await tx.insert(bookPages).values({ bookId: book.id, pageNumber: index + 1, layout: page.layout, content });
+          await tx.insert(pageRevisionHistory).values({ bookId: book.id, pageId: Number(result.insertId), actorUserId: ctx.user.id, actorName, action: "created", layout: page.layout, contentSnapshot: content });
+        }
+      }
+    });
+    return { pages: made.length, aiWritten: written.aiWritten, keptPages: Math.max(0, existing.length - made.length) };
+  }),
+
+  rewritePage: protectedProcedure.use(aiBurstLimit()).input(z.object({ bookId: z.number().int().positive(), pageId: z.number().int().positive(), notes: z.string().trim().max(600).optional() })).mutation(async ({ ctx, input }) => {
+    const book = await getBookForOwner(input.bookId, ctx.user.id);
+    if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "This memory book was not found." });
+    if (isWithPrintDesk(book.status)) throw new TRPCError({ code: "CONFLICT", message: PRINT_DESK_LOCKED_MESSAGE });
+    if (!aiWritingAvailable()) throw new TRPCError({ code: "BAD_REQUEST", message: "Writing help isn't set up here, so the template's words are used. You can still change them yourself." });
+    const page = (await getBookPages(book.id)).find(candidate => candidate.id === input.pageId);
+    if (!page) throw new TRPCError({ code: "NOT_FOUND", message: "This page was not found." });
+    const template = getTemplate(book.templateId ?? "");
+    if (!template) throw new TRPCError({ code: "BAD_REQUEST", message: "Only pages made from a template can be written again." });
+    let content: { blocks?: PageBlock[] } & Record<string, unknown>;
+    try { content = JSON.parse(page.content); } catch { throw new TRPCError({ code: "BAD_REQUEST", message: "This page can't be read." }); }
+    const blocks = content.blocks ?? [];
+    const textBlock = blocks.find(block => block.kind === "text");
+    if (!textBlock) throw new TRPCError({ code: "BAD_REQUEST", message: "This page has no words to write again." });
+    const child: Child = { name: book.characterName ?? "the child", age: book.characterAge, look: book.characterLook, audience: book.audience };
+    const written = await rewriteWithAi(ctx.user.id, template, child, [textBlock.content], input.notes ?? "");
+    if (!written.aiWritten) return { text: textBlock.content, aiWritten: false };
+    textBlock.content = written.texts[0];
+    const nextContent = JSON.stringify({ ...content, blocks });
+    const db = await getDb();
+    if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+    await db.transaction(async tx => {
+      await tx.update(bookPages).set({ content: nextContent }).where(eq(bookPages.id, page.id));
+      await tx.insert(pageRevisionHistory).values({ bookId: book.id, pageId: page.id, actorUserId: ctx.user.id, actorName: ctx.user.name ?? "Book owner", action: "updated", layout: page.layout, contentSnapshot: nextContent });
+    });
+    return { text: written.texts[0], aiWritten: true };
+  }),
+
   list: protectedProcedure.query(({ ctx }) => getBooksForOwner(ctx.user.id)),
 
   create: protectedProcedure.input(safeBookInput).mutation(async ({ ctx, input }) => {
@@ -104,6 +202,10 @@ export const bookRouter = router({
         paperFinish: book.paperFinish,
         status: book.status,
         characterName: book.characterName,
+        characterAge: book.characterAge,
+        characterLook: book.characterLook,
+        audience: book.audience,
+        templateId: book.templateId,
       },
       pageCount,
       pages: pages.map(page => ({ pageNumber: page.pageNumber, layout: page.layout, content: page.content })),
